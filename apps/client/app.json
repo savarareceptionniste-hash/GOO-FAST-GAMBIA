@@ -6,7 +6,8 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "splash": { "backgroundColor": "#FFFFFF" },
+    "plugins": [["expo-location", { "locationWhenInUsePermission": "Yougo utilise votre position pour définir le départ de votre course." }]],
     "ios": { "supportsTablet": true },
-    "android": { "package": "gm.yougo.client" }
+    "android": { "package": "gm.yougo.client", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] }
   }
 }

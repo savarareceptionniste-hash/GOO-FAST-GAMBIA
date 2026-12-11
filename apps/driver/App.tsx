@@ -1,27 +1,213 @@
-import React from "react";
-import { SafeAreaView, StatusBar, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import * as Location from "expo-location";
+import type { Session } from "@supabase/supabase-js";
+import { dispatch, supabase } from "./src/lib/supabase";
+
+type Driver = { id: string; approval_status: string; availability: string };
+type Vehicle = { id: string; category: string; approval_status: string };
+type Offer = { id: string; ride_id: string; expires_at: string };
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [driver, setDriver] = useState<Driver | null>(null);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [offers, setOffers] = useState<Offer[]>([]);
+  const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
+  const [registration, setRegistration] = useState("");
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Connectez-vous ou créez votre compte chauffeur.");
+  const watch = useRef<Location.LocationSubscription | null>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => { data.subscription.unsubscribe(); watch.current?.remove(); };
+  }, []);
+
+  async function refreshDriver() {
+    try {
+      const result = await dispatch("apply_driver");
+      setDriver(result.driver as Driver);
+      setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Candidature en attente de validation par Yougo.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Profil chauffeur indisponible."); }
+  }
+
+  useEffect(() => {
+    if (session) void refreshDriver();
+    else { setDriver(null); setVehicles([]); setOffers([]); }
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !driver || driver.approval_status !== "approved" || driver.availability !== "online") {
+      watch.current?.remove(); watch.current = null; return;
+    }
+    let active = true;
+    const send = async (p: Location.LocationObject) => {
+      try {
+        await dispatch("update_location", { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyMeters: p.coords.accuracy ?? null });
+      } catch (e) { if (active) setMessage(e instanceof Error ? e.message : "Mise à jour GPS impossible."); }
+    };
+    (async () => {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!active) return;
+      if (permission.status !== "granted") {
+        setMessage("Autorisez la localisation pour recevoir des courses.");
+        await dispatch("set_availability", { online: false }).catch(() => undefined);
+        setDriver(current => current ? { ...current, availability: "offline" } : current);
+        return;
+      }
+      await send(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+      watch.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 15000, distanceInterval: 40 }, send);
+    })().catch(e => { if (active) setMessage(e instanceof Error ? e.message : "GPS indisponible."); });
+    return () => { active = false; watch.current?.remove(); watch.current = null; };
+  }, [session, driver?.id, driver?.approval_status, driver?.availability]);
+
+  useEffect(() => {
+    if (!session || !driver) return;
+    let active = true;
+    const load = async () => {
+      const [v, o] = await Promise.all([
+        supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
+        supabase.from("ride_offers").select("id,ride_id,expires_at").eq("driver_profile_id", driver.id).eq("status", "pending").order("offered_at", { ascending: false }),
+      ]);
+      if (active) {
+        setVehicles((v.data ?? []) as Vehicle[]);
+        setOffers(((o.data ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()));
+      }
+    };
+    void load();
+    const timer = setInterval(() => { void load(); }, 4000);
+    return () => { active = false; clearInterval(timer); };
+  }, [session, driver?.id]);
+
+  async function authenticate(signUp: boolean) {
+    if (!email.trim() || password.length < 6) { Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 6 caractères."); return; }
+    setBusy(true);
+    try {
+      const result = signUp ? await supabase.auth.signUp({ email: email.trim(), password }) : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (signUp && !result.data.session) setMessage("Compte créé. Confirmez votre email avant de vous connecter.");
+    } catch (e) { Alert.alert("Authentification", e instanceof Error ? e.message : "Échec de connexion."); }
+    finally { setBusy(false); }
+  }
+
+  async function registerVehicle() {
+    if (registration.trim().length < 3) { Alert.alert("Immatriculation", "Saisissez au moins 3 caractères."); return; }
+    setBusy(true);
+    try {
+      await dispatch("register_vehicle", { category, registrationNumber: registration, make: make || null, model: model || null });
+      setRegistration(""); setMessage("Véhicule enregistré. Il doit être approuvé par Yougo avant les courses.");
+      await refreshDriver();
+    } catch (e) { Alert.alert("Véhicule", e instanceof Error ? e.message : "Enregistrement impossible."); }
+    finally { setBusy(false); }
+  }
+
+  async function toggleAvailability() {
+    if (!driver) return;
+    const online = driver.availability !== "online";
+    setBusy(true);
+    try {
+      const result = await dispatch("set_availability", { online });
+      setDriver({ ...driver, availability: result.availability });
+      setMessage(online ? "Vous êtes en ligne. Le GPS est actualisé lorsque l'application reste ouverte." : "Vous êtes hors ligne.");
+    } catch (e) { Alert.alert("Disponibilité", e instanceof Error ? e.message : "Changement impossible."); }
+    finally { setBusy(false); }
+  }
+
+  async function respond(offerId: string, accept: boolean) {
+    setBusy(true);
+    try {
+      const result = await dispatch(accept ? "accept_offer" : "decline_offer", { offerId });
+      setOffers(items => items.filter(item => item.id !== offerId));
+      if (accept) {
+        setDriver(current => current ? { ...current, availability: "on_trip" } : current);
+        setMessage("Course acceptée. Référence : " + String(result.rideId));
+      } else setMessage("Offre refusée. La recherche du prochain chauffeur reprend.");
+    } catch (e) { Alert.alert("Offre", e instanceof Error ? e.message : "Réponse impossible."); }
+    finally { setBusy(false); }
+  }
+
+  if (!ready) return <SafeAreaView style={styles.screen}><ActivityIndicator size="large" color="#F5A623" /></SafeAreaView>;
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar barStyle="dark-content" />
-      <View style={styles.content}>
-        <Text style={styles.brand}>YOUGO</Text>
-        <Text style={styles.tagline}>Goo Fast Gambia</Text>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.brand}>YOUGO</Text><Text style={styles.tagline}>Goo Fast Gambia</Text>
         <Text style={styles.heading}>Espace chauffeur</Text>
-        <Text style={styles.note}>Courses, disponibilité et activité du chauffeur indépendant.</Text>
-        <Text style={styles.status}>Connexion, validation chauffeur et offres réelles à implémenter.</Text>
-      </View>
+        {!session ? <View style={styles.panel}>
+          <Text style={styles.section}>Connexion chauffeur</Text>
+          <TextInput style={styles.input} placeholder="Adresse email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
+          <TextInput style={styles.input} placeholder="Mot de passe (6 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry />
+          <Action label="Se connecter" onPress={() => authenticate(false)} disabled={busy} />
+          <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
+        </View> : <>
+          <Text style={styles.signed}>Connecté : {session.user.email}</Text>
+          <View style={styles.panel}>
+            <Text style={styles.section}>Compte chauffeur</Text>
+            <Text style={styles.status}>Validation : {driver?.approval_status ?? "chargement"}</Text>
+            <Text style={styles.status}>Disponibilité : {driver?.availability ?? "hors ligne"}</Text>
+            {driver?.approval_status !== "approved"
+              ? <Text style={styles.hint}>Votre profil et vos véhicules doivent être approuvés par l'équipe Yougo avant les courses.</Text>
+              : <Action label={driver.availability === "online" ? "Passer hors ligne" : "Passer en ligne"} onPress={toggleAvailability} disabled={busy || driver.availability === "on_trip"} />}
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.section}>Enregistrer un véhicule</Text>
+            <View style={styles.row}>
+              <Action label="Voiture" onPress={() => setCategory("car")} secondary={category !== "car"} />
+              <Action label="Tuk Tuk" onPress={() => setCategory("tuk_tuk")} secondary={category !== "tuk_tuk"} />
+            </View>
+            <TextInput style={styles.input} placeholder="Immatriculation (obligatoire)" value={registration} onChangeText={setRegistration} autoCapitalize="characters" />
+            <TextInput style={styles.input} placeholder="Marque (facultatif)" value={make} onChangeText={setMake} />
+            <TextInput style={styles.input} placeholder="Modèle (facultatif)" value={model} onChangeText={setModel} />
+            <Action label="Enregistrer le véhicule" onPress={registerVehicle} disabled={busy} />
+            {vehicles.map(v => <Text key={v.id} style={styles.hint}>{v.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — validation : {v.approval_status}</Text>)}
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.section}>Offres de course ({offers.length})</Text>
+            {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
+              offers.map(offer => <View key={offer.id} style={styles.offer}>
+                <Text style={styles.offerTitle}>Nouvelle offre — {offer.ride_id.slice(0, 8)}</Text>
+                <Text style={styles.hint}>Expire à {new Date(offer.expires_at).toLocaleTimeString()}</Text>
+                <Text style={styles.hint}>Les coordonnées du trajet ne sont pas encore affichées dans l'offre chauffeur.</Text>
+                <View style={styles.row}>
+                  <Action label="Accepter" onPress={() => respond(offer.id, true)} disabled={busy} />
+                  <Action label="Refuser" onPress={() => respond(offer.id, false)} disabled={busy} secondary />
+                </View>
+              </View>)}
+          </View>
+          <Action label="Se déconnecter" onPress={() => supabase.auth.signOut()} secondary />
+        </>}
+        {busy ? <ActivityIndicator style={{ margin: 16 }} color="#F5A623" /> : null}
+        <Text style={styles.footer}>GPS actif au premier plan uniquement. Notifications push et suivi en arrière-plan non configurés.</Text>
+        <Text style={styles.footer}>{message}</Text>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
+function Action({ label, onPress, disabled, secondary }: { label: string; onPress: () => void | Promise<unknown>; disabled?: boolean; secondary?: boolean }) {
+  return <TouchableOpacity onPress={onPress} disabled={disabled} style={[styles.button, secondary && styles.secondary, disabled && styles.disabled]}>
+    <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{label}</Text>
+  </TouchableOpacity>;
+}
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#FFFFFF" },
-  content: { flex: 1, justifyContent: "center", padding: 28 },
-  brand: { color: "#101828", fontSize: 36, fontWeight: "800", letterSpacing: 2 },
-  tagline: { color: "#667085", fontSize: 15, marginTop: 4 },
-  heading: { color: "#101828", fontSize: 25, fontWeight: "700", marginTop: 52 },
-  note: { color: "#475467", fontSize: 16, marginTop: 12, lineHeight: 24 },
-  status: { color: "#B54708", fontSize: 13, marginTop: 24 }
+  screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
+  brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
+  heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
+  panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
+  section: { fontSize: 18, fontWeight: "800", color: "#101828", marginBottom: 14 },
+  input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 13, marginBottom: 10, color: "#101828", backgroundColor: "#FFFFFF" },
+  row: { flexDirection: "row", gap: 8, marginBottom: 8 },
+  button: { backgroundColor: "#F5A623", borderRadius: 11, padding: 14, alignItems: "center", marginTop: 8, flex: 1 },
+  secondary: { backgroundColor: "#FFF7E8", borderWidth: 1, borderColor: "#F5A623" },
+  buttonText: { color: "#1D2939", fontWeight: "800" }, secondaryText: { color: "#8A5100" }, disabled: { opacity: 0.5 },
+  hint: { color: "#667085", fontSize: 13, lineHeight: 19, marginTop: 6 }, status: { color: "#175CD3", marginBottom: 8 },
+  signed: { color: "#475467", marginBottom: 14 }, offer: { borderTopWidth: 1, borderTopColor: "#EAECF0", paddingVertical: 12 },
+  offerTitle: { color: "#101828", fontWeight: "800" }, footer: { color: "#98A2B3", fontSize: 12, lineHeight: 18, marginTop: 12 },
 });
