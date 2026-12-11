@@ -77,8 +77,13 @@ export default function App() {
         supabase.from("ride_offers").select("id,ride_id,expires_at").eq("driver_profile_id", driver.id).eq("status", "pending").order("offered_at", { ascending: false }),
       ]);
       if (active) {
+        const pending = (o.data ?? []) as Offer[];
+        const now = Date.now();
+        for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
+          void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
+        }
         setVehicles((v.data ?? []) as Vehicle[]);
-        setOffers(((o.data ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()));
+        setOffers(pending.filter(item => new Date(item.expires_at).getTime() > now));
       }
     };
     void load();
@@ -101,7 +106,8 @@ export default function App() {
     if (registration.trim().length < 3) { Alert.alert("Immatriculation", "Saisissez au moins 3 caractères."); return; }
     setBusy(true);
     try {
-      await dispatch("register_vehicle", { category, registrationNumber: registration, make: make || null, model: model || null });
+      const result = await dispatch("register_vehicle", { category, registrationNumber: registration, make: make || null, model: model || null });
+      if (result.vehicle) setVehicles(items => [result.vehicle as Vehicle, ...items]);
       setRegistration(""); setMessage("Véhicule enregistré. Il doit être approuvé par Yougo avant les courses.");
       await refreshDriver();
     } catch (e) { Alert.alert("Véhicule", e instanceof Error ? e.message : "Enregistrement impossible."); }
