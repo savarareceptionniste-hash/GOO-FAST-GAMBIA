@@ -38,13 +38,14 @@ Deno.serve(async req=>{
    const fullName=typeof b.fullName==="string"?b.fullName.trim():"";
    const phone=typeof b.phone==="string"?b.phone.trim():"";
    const address=typeof b.address==="string"?b.address.trim():"";
+   const dateOfBirth=typeof b.dateOfBirth==="string"?b.dateOfBirth.trim():"";
    const licenceNumber=typeof b.licenceNumber==="string"?b.licenceNumber.trim():"";
    const serviceArea=typeof b.serviceArea==="string"?b.serviceArea.trim():"";
-   if(fullName.length<3||phone.length<7||address.length<4||licenceNumber.length<4||serviceArea.length<2)
-    return json({error:"Complete name, phone, address, licence number and service area are required"},400);
+   if(fullName.length<3||phone.length<7||address.length<4||!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateOfBirth)||Number.isNaN(Date.parse(dateOfBirth))||new Date(dateOfBirth).toISOString().slice(0,10)!==dateOfBirth||licenceNumber.length<4||serviceArea.length<2)
+    return json({error:"Complete name, phone, address, date of birth (YYYY-MM-DD), licence number and service area are required"},400);
    const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status").eq("user_id",u.id).single();if(de||!d)return json({error:"Driver profile not found"},404);
    if(d.approval_status==="approved"||d.approval_status==="suspended")return json({error:"This driver application cannot be edited in its current status"},409);
-   const {error:pe}=await admin.from("profiles").update({full_name:fullName,phone,address,account_role:"driver",updated_at:new Date().toISOString()}).eq("id",u.id);if(pe)throw pe;
+   const {error:pe}=await admin.from("profiles").update({full_name:fullName,phone,address,date_of_birth:dateOfBirth,account_role:"driver",updated_at:new Date().toISOString()}).eq("id",u.id);if(pe)throw pe;
    const {data,error}=await admin.from("driver_profiles").update({licence_number:licenceNumber,service_area:serviceArea,application_submitted_at:new Date().toISOString(),approval_status:"pending",updated_at:new Date().toISOString()}).eq("id",d.id).select("id,approval_status,availability,licence_number,service_area,application_submitted_at").single();if(error)throw error;
    return json({driver:data,submitted:true});
   }
