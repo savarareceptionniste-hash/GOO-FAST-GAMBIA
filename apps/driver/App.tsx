@@ -21,6 +21,7 @@ export default function App() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [licenceNumber, setLicenceNumber] = useState("");
   const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -42,10 +43,11 @@ export default function App() {
     try {
       const result = await dispatch("apply_driver");
       setDriver(result.driver as Driver);
-      const { data: profile } = await supabase.from("profiles").select("full_name,phone,address").eq("id", session?.user.id ?? "").maybeSingle();
+      const { data: profile } = await supabase.from("profiles").select("full_name,phone,address,date_of_birth").eq("id", session?.user.id ?? "").maybeSingle();
       setFullName(profile?.full_name ?? "");
       setPhone(profile?.phone ?? "");
       setAddress(profile?.address ?? "");
+      setDateOfBirth(profile?.date_of_birth ?? "");
       setLicenceNumber(result.driver.licence_number ?? "");
       setServiceArea(result.driver.service_area ?? "");
       setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Complétez votre dossier et transmettez les justificatifs requis.");
@@ -131,13 +133,17 @@ export default function App() {
   }
 
   async function submitApplication() {
-    if (!fullName.trim() || !phone.trim() || !address.trim() || !licenceNumber.trim() || !serviceArea.trim()) {
-      Alert.alert("Dossier incomplet", "Renseignez tous les champs personnels et votre permis.");
+    if (!fullName.trim() || !phone.trim() || !address.trim() || !dateOfBirth.trim() || !licenceNumber.trim() || !serviceArea.trim()) {
+      Alert.alert("Dossier incomplet", "Renseignez tous les champs personnels, votre date de naissance et votre permis.");
+      return;
+    }
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateOfBirth) || Number.isNaN(Date.parse(dateOfBirth)) || new Date(dateOfBirth).toISOString().slice(0, 10) !== dateOfBirth) {
+      Alert.alert("Date de naissance", "Utilisez le format AAAA-MM-JJ, par exemple 1995-04-23.");
       return;
     }
     setBusy(true);
     try {
-      const result = await dispatch("submit_driver_application", { fullName, phone, address, licenceNumber, serviceArea });
+      const result = await dispatch("submit_driver_application", { fullName, phone, address, dateOfBirth, licenceNumber, serviceArea });
       setDriver(result.driver as Driver);
       setMessage("Informations transmises. Ajoutez les justificatifs requis.");
       Alert.alert("Dossier enregistré", "Vos informations personnelles ont été enregistrées.");
@@ -220,6 +226,7 @@ export default function App() {
             <TextInput style={styles.input} placeholder="Nom complet" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
             <TextInput style={styles.input} placeholder="Téléphone (indicatif pays inclus)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             <TextInput style={styles.input} placeholder="Adresse / quartier" value={address} onChangeText={setAddress} />
+            <TextInput style={styles.input} placeholder="Date de naissance (AAAA-MM-JJ)" value={dateOfBirth} onChangeText={setDateOfBirth} keyboardType="numbers-and-punctuation" />
             <TextInput style={styles.input} placeholder="Numéro du permis de conduire" value={licenceNumber} onChangeText={setLicenceNumber} autoCapitalize="characters" />
             <TextInput style={styles.input} placeholder="Zone de service (ex. Banjul, Serekunda)" value={serviceArea} onChangeText={setServiceArea} />
             <Action label="Enregistrer mes informations" onPress={submitApplication} disabled={busy} />
