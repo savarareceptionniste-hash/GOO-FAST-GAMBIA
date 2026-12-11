@@ -34,6 +34,17 @@ Deno.serve(async req=>{
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
    const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
   }
+  if(b.action==="get_offers"){
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d)return json({offers:[]});
+   const {data:os,error:oe}=await admin.from("ride_offers").select("id,ride_id,expires_at,offered_at").eq("driver_profile_id",d.id).eq("status","pending").order("offered_at",{ascending:false}).limit(20);
+   if(oe)throw oe;if(!os?.length)return json({offers:[]});
+   const rideIds=[...new Set(os.map(x=>x.ride_id))];
+   const {data:rs,error:re}=await admin.from("rides").select("id,vehicle_category,pickup_lat,pickup_lng,destination_lat,destination_lng,fare_estimate_gmd,currency,requested_at").in("id",rideIds);
+   if(re)throw re;
+   const rm=new Map((rs??[]).map(r=>[r.id,r]));
+   return json({offers:os.flatMap(o=>{const ride=rm.get(o.ride_id);return ride?[{id:o.id,ride_id:o.ride_id,expires_at:o.expires_at,offered_at:o.offered_at,ride}]:[]})});
+  }
   if(b.action==="register_vehicle"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).single();if(de||!d)return json({error:"Driver application required"},403);
    if(!["car","tuk_tuk"].includes(b.category)||typeof b.registrationNumber!=="string"||b.registrationNumber.trim().length<3)return json({error:"Invalid vehicle details"},400);

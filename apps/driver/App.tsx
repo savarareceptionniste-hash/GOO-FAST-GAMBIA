@@ -6,7 +6,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 
 type Driver = { id: string; approval_status: string; availability: string };
 type Vehicle = { id: string; category: string; approval_status: string };
-type Offer = { id: string; ride_id: string; expires_at: string };
+type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -72,12 +72,12 @@ export default function App() {
     if (!session || !driver) return;
     let active = true;
     const load = async () => {
-      const [v, o] = await Promise.all([
+      const [v, offerResult] = await Promise.all([
         supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
-        supabase.from("ride_offers").select("id,ride_id,expires_at").eq("driver_profile_id", driver.id).eq("status", "pending").order("offered_at", { ascending: false }),
+        dispatch("get_offers"),
       ]);
       if (active) {
-        const pending = (o.data ?? []) as Offer[];
+        const pending = (offerResult.offers ?? []) as Offer[];
         const now = Date.now();
         for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
           void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
@@ -178,9 +178,12 @@ export default function App() {
             <Text style={styles.section}>Offres de course ({offers.length})</Text>
             {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
               offers.map(offer => <View key={offer.id} style={styles.offer}>
-                <Text style={styles.offerTitle}>Nouvelle offre — {offer.ride_id.slice(0, 8)}</Text>
+                <Text style={styles.offerTitle}>Nouvelle offre — {offer.ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</Text>
+                <Text style={styles.hint}>Départ : {offer.ride.pickup_lat.toFixed(5)}, {offer.ride.pickup_lng.toFixed(5)}</Text>
+                <Text style={styles.hint}>Destination : {offer.ride.destination_lat.toFixed(5)}, {offer.ride.destination_lng.toFixed(5)}</Text>
+                <Text style={styles.hint}>Distance directe estimée : {straightLineKm(offer.ride.pickup_lat, offer.ride.pickup_lng, offer.ride.destination_lat, offer.ride.destination_lng).toFixed(1)} km (hors détour routier)</Text>
+                {offer.ride.fare_estimate_gmd != null ? <Text style={styles.hint}>Estimation : {Number(offer.ride.fare_estimate_gmd).toFixed(0)} {offer.ride.currency || "GMD"}</Text> : <Text style={styles.hint}>Tarif non estimé — à confirmer avec le passager.</Text>}
                 <Text style={styles.hint}>Expire à {new Date(offer.expires_at).toLocaleTimeString()}</Text>
-                <Text style={styles.hint}>Les coordonnées du trajet ne sont pas encore affichées dans l'offre chauffeur.</Text>
                 <View style={styles.row}>
                   <Action label="Accepter" onPress={() => respond(offer.id, true)} disabled={busy} />
                   <Action label="Refuser" onPress={() => respond(offer.id, false)} disabled={busy} secondary />
@@ -195,6 +198,13 @@ export default function App() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+function straightLineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const rad = (value: number) => value * Math.PI / 180;
+  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function Action({ label, onPress, disabled, secondary }: { label: string; onPress: () => void | Promise<unknown>; disabled?: boolean; secondary?: boolean }) {
