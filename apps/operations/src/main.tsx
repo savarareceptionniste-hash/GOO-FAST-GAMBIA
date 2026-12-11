@@ -201,7 +201,7 @@ function App() {
       </section>}
       {tab === "audit" && <section className="panel data-panel"><h2>Journal des décisions administratives</h2><p>Historique non modifiable des changements de statut.</p>
         {data.audit.length === 0 ? <p>Aucune décision enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Administrateur (UUID)</th><th>Objet</th><th>Identifiant</th><th>Ancien statut</th><th>Nouveau statut</th><th>Motif</th></tr></thead><tbody>
-          {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : entry.entity_type === "vehicle" ? "Véhicule" : "Justificatif"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
+          {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : entry.entity_type === "vehicle" ? "Véhicule" : "Justificatif"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? entry.new_data.review_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
         </tbody></table></div>}
       </section>}
       <section className="grid secondary-panels">
