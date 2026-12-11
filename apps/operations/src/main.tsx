@@ -16,13 +16,14 @@ type VehicleRow = {
   registration_number: string; approval_status: string; created_at: string;
   driver_profiles: { user_id: string; profiles: { full_name: string | null; phone: string | null } | null } | null;
 };
+type DocumentRow = { id: string; driver_profile_id: string; entity_type: string; entity_id: string; document_type: string; storage_path: string; mime_type: string; review_status: string; created_at: string; signedUrl: string };
 type AuditRow = {
   id: string; actor_user_id: string; action: string; entity_type: string; entity_id: string;
   previous_data: Record<string, unknown>; new_data: Record<string, unknown>; reason: string | null; created_at: string;
 };
 type SimpleRow = Record<string, string | number | boolean | null>;
 type DashboardData = {
-  drivers: DriverRow[]; vehicles: VehicleRow[]; rides: SimpleRow[]; incidents: SimpleRow[];
+  drivers: DriverRow[]; vehicles: VehicleRow[]; documents: DocumentRow[]; rides: SimpleRow[]; incidents: SimpleRow[];
   zones: SimpleRow[]; audit: AuditRow[];
   counts: { drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
@@ -67,9 +68,10 @@ function App() {
         setIsAdmin(false); setData(null); return;
       }
       setIsAdmin(true);
-      const [drivers, vehicles, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
+      const [drivers, vehicles, documents, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
         supabase.from("driver_profiles").select("id,user_id,approval_status,availability,created_at,profiles!driver_profiles_user_id_fkey(full_name,phone)").order("created_at", { ascending: false }).limit(100),
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
+        supabase.from("driver_documents").select("id,driver_profile_id,entity_type,entity_id,document_type,storage_path,mime_type,review_status,created_at").order("created_at", { ascending: false }).limit(200),
         supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at").order("requested_at", { ascending: false }).limit(10),
         supabase.from("incident_reports").select("id,category,status,created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(8),
@@ -80,11 +82,16 @@ function App() {
         supabase.from("service_zones").select("id", { count: "exact", head: true }),
         supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,previous_data,new_data,reason,created_at").order("created_at", { ascending: false }).limit(50)
       ]);
-      const firstError = [drivers, vehicles, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
+      const firstError = [drivers, vehicles, documents, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
       if (firstError) throw firstError;
+      const documentsWithLinks = await Promise.all((documents.data ?? []).map(async (doc) => {
+        const { data: signed } = await supabase.storage.from("yougo-driver-documents").createSignedUrl(doc.storage_path, 3600);
+        return { ...doc, signedUrl: signed?.signedUrl ?? "" };
+      }));
       setData({
         drivers: (drivers.data ?? []) as unknown as DriverRow[],
         vehicles: (vehicles.data ?? []) as unknown as VehicleRow[],
+        documents: documentsWithLinks as DocumentRow[],
         rides: (rides.data ?? []) as SimpleRow[], incidents: (incidents.data ?? []) as SimpleRow[],
         zones: (zones.data ?? []) as SimpleRow[], audit: (audit.data ?? []) as unknown as AuditRow[],
         counts: {
@@ -138,6 +145,21 @@ function App() {
     }
   }
 
+  async function changeDocumentReview(documentId: string, status: "approved" | "rejected") {
+    if (!supabase || !session) return;
+    const action = status === "approved" ? "approuver" : "rejeter";
+    if (!window.confirm(`Confirmer : ${action} ce justificatif ? La décision sera inscrite au journal d'audit.`)) return;
+    const reason = window.prompt("Motif (facultatif) :") ?? "";
+    setActionId(documentId); setError(""); setNotice("");
+    try {
+      const { error: rpcError } = await supabase.rpc("admin_set_document_review", { p_document_id: documentId, p_new_status: status, p_reason: reason });
+      if (rpcError) throw rpcError;
+      setNotice(`Justificatif : statut « ${status} » enregistré.`);
+      await loadDashboard();
+    } catch (err) { setError(err instanceof Error ? err.message : "La décision n'a pas pu être enregistrée."); }
+    finally { setActionId(""); }
+  }
+
   if (!supabase) return <main className="shell"><Brand /><section className="panel"><h1>Configuration requise</h1><p>Les variables VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY doivent être définies dans Vercel.</p></section></main>;
   if (checking) return <main className="shell"><Brand /><section className="panel">Vérification de la session…</section></main>;
   if (!session) return <main className="shell"><Brand /><section className="panel auth-panel"><p className="eyebrow">ESPACE SÉCURISÉ</p><h1>Connexion administrateur</h1><p>Connectez-vous avec votre compte YOUGO autorisé.</p>
@@ -167,6 +189,10 @@ function App() {
         {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Actions</th></tr></thead><tbody>
           {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
         </tbody></table></div>}
+        <div className="panel-heading"><div><h2>Pièces justificatives des chauffeurs</h2><p>Les fichiers restent privés ; les liens de consultation sont temporaires.</p></div></div>
+        {data.documents.length === 0 ? <p>Aucun justificatif reçu.</p> : <div className="table-wrap"><table><thead><tr><th>Document</th><th>Type</th><th>Chauffeur / véhicule</th><th>Statut</th><th>Fichier</th><th>Décision</th></tr></thead><tbody>
+          {data.documents.map((doc) => <tr key={doc.id}><td>{doc.document_type.replaceAll("_", " ")}</td><td>{doc.entity_type === "driver_profile" ? "Chauffeur" : "Véhicule"}</td><td className="mono">{doc.entity_id.slice(0, 8)}…</td><td><Status value={doc.review_status} /></td><td>{doc.signedUrl ? <a href={doc.signedUrl} target="_blank" rel="noreferrer">Ouvrir le fichier</a> : "Indisponible"}</td><td><div className="actions">{doc.review_status !== "approved" && <button className="small" disabled={actionId === doc.id} onClick={() => void changeDocumentReview(doc.id, "approved")}>Valider</button>}{doc.review_status !== "rejected" && <button className="small danger" disabled={actionId === doc.id} onClick={() => void changeDocumentReview(doc.id, "rejected")}>Refuser</button>}</div></td></tr>)}
+        </tbody></table></div>}
       </section>}
       {tab === "vehicles" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des véhicules</h2><p>Vérifiez la catégorie et l'immatriculation avant approbation.</p></div></div>
         {data.vehicles.length === 0 ? <p>Aucun véhicule enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Catégorie</th><th>Marque / modèle</th><th>Immatriculation</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
@@ -175,7 +201,7 @@ function App() {
       </section>}
       {tab === "audit" && <section className="panel data-panel"><h2>Journal des décisions administratives</h2><p>Historique non modifiable des changements de statut.</p>
         {data.audit.length === 0 ? <p>Aucune décision enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Administrateur (UUID)</th><th>Objet</th><th>Identifiant</th><th>Ancien statut</th><th>Nouveau statut</th><th>Motif</th></tr></thead><tbody>
-          {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : "Véhicule"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
+          {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : entry.entity_type === "vehicle" ? "Véhicule" : "Justificatif"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
         </tbody></table></div>}
       </section>}
       <section className="grid secondary-panels">
