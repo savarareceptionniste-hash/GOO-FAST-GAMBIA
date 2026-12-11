@@ -39,6 +39,17 @@ Deno.serve(async req=>{
    if(!["car","tuk_tuk"].includes(b.category)||typeof b.registrationNumber!=="string"||b.registrationNumber.trim().length<3)return json({error:"Invalid vehicle details"},400);
    const {data,error}=await admin.from("vehicles").insert({driver_profile_id:d.id,category:b.category,make:b.make??null,model:b.model??null,registration_number:b.registrationNumber.trim().toUpperCase()}).select("id,category,approval_status").single();if(error)throw error;return json({vehicle:data},201);
   }
+  if(b.action==="set_availability"){
+   if(typeof b.online!=="boolean")return json({error:"online boolean required"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status").eq("user_id",u.id).single();
+   if(de||!d||d.approval_status!=="approved")return json({error:"Approved driver required"},403);
+   if(b.online){
+    const {count,error:ve}=await admin.from("vehicles").select("*",{count:"exact",head:true}).eq("driver_profile_id",d.id).eq("approval_status","approved");
+    if(ve)throw ve;if(!count)return json({error:"At least one approved vehicle is required"},409);
+   }
+   const {error}=await admin.from("driver_profiles").update({availability:b.online?"online":"offline",updated_at:new Date().toISOString()}).eq("id",d.id);
+   if(error)throw error;return json({availability:b.online?"online":"offline"});
+  }
   if(b.action==="update_location"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(de||!d||d.approval_status!=="approved"||d.availability!=="online")return json({error:"Approved online driver required"},403);
    if(!Number.isFinite(b.latitude)||!Number.isFinite(b.longitude)||b.latitude< -90||b.latitude>90||b.longitude< -180||b.longitude>180||(b.accuracyMeters!=null&&(!Number.isFinite(b.accuracyMeters)||b.accuracyMeters<0)))return json({error:"Invalid GPS coordinates"},400);
