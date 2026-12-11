@@ -29,7 +29,7 @@ export default function AuthConfirm() {
         hash.get("error");
 
       if (providerError) {
-        throw new Error(providerError.replace(/+/g, " "));
+        throw new Error(providerError.replaceAll("+", " "));
       }
 
       // This isolated client deliberately does not persist a driver session in
