@@ -26,6 +26,7 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [data, setData] = useState<DashboardData | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
   useEffect(() => {
@@ -36,7 +37,7 @@ function App() {
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      if (!nextSession) setData(null);
+      if (!nextSession) { setData(null); setIsAdmin(null); }
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -46,6 +47,14 @@ function App() {
     setLoadingData(true);
     setError("");
     try {
+      const { data: profile, error: profileError } = await supabase.from("profiles").select("account_role").eq("id", session.user.id).maybeSingle();
+      if (profileError) throw profileError;
+      if (profile?.account_role !== "admin") {
+        setIsAdmin(false);
+        setData(null);
+        return;
+      }
+      setIsAdmin(true);
       const [drivers, vehicles, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount] = await Promise.all([
         supabase.from("driver_profiles").select("id, approval_status, availability, created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("vehicles").select("id, category, make, model, approval_status, created_at").order("created_at", { ascending: false }).limit(8),
@@ -96,7 +105,7 @@ function App() {
   async function signOut() {
     if (!supabase) return;
     await supabase.auth.signOut();
-    setSession(null); setData(null); setNotice("Vous êtes déconnecté.");
+    setSession(null); setData(null); setIsAdmin(null); setNotice("Vous êtes déconnecté.");
   }
 
   if (!supabase) return <main className="shell"><Brand /><section className="panel"><h1>Configuration requise</h1><p>Les variables VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY doivent être définies dans Vercel.</p></section></main>;
@@ -107,6 +116,8 @@ function App() {
     {error && <div className="error">{error}</div>}{notice && <div className="notice">{notice}</div>}
     <button disabled={busy}>{busy ? "Connexion…" : "Se connecter"}</button></form>
   </section></main>;
+
+  if (isAdmin === false) return <main className="shell"><Brand /><section className="panel"><h1>Accès refusé</h1><p>Ce compte n’a pas le rôle administrateur YOUGO.</p><button onClick={signOut}>Se déconnecter</button></section></main>;
 
   return <main className="shell"><div className="topbar"><Brand /><div className="account"><span>{session.user.email}</span><button className="secondary" onClick={signOut}>Déconnexion</button></div></div>
     <section className="intro"><div><p className="eyebrow">YOUGO OPERATIONS</p><h1>Centre de supervision</h1><p>Vue en lecture seule des données opérationnelles en direct.</p></div><button className="secondary" onClick={() => void loadDashboard()} disabled={loadingData}>{loadingData ? "Actualisation…" : "Actualiser"}</button></section>
