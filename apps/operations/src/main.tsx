@@ -2,6 +2,7 @@ import React, { FormEvent, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, Session } from "@supabase/supabase-js";
 import "./style.css";
+import AuthConfirm from "./AuthConfirm";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
@@ -234,4 +235,8 @@ function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; 
   return <section className="panel data-panel"><h2>{title}</h2>{rows.length === 0 ? <p>Aucun enregistrement.</p> : <div className="table-wrap"><table><thead><tr>{fields.map((field) => <th key={field}>{field.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field}>{String(row[field] ?? "—")}</td>)}</tr>)}</tbody></table></div>}</section>;
 }
 
-createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    {window.location.pathname === "/auth/confirm" ? <AuthConfirm /> : <App />}
+  </React.StrictMode>
+);
