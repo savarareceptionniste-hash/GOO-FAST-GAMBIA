@@ -1,13 +1,19 @@
 {
   "expo": {
     "name": "Yougo Driver",
-    "slug": "yougo-driver",
+    "slug": "yougo-driver-",
+    "owner": "goo-fast-gambia",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "splash": { "backgroundColor": "#FFFFFF" },
     "plugins": [["expo-location", { "locationWhenInUsePermission": "Yougo utilise votre position pour vous proposer des courses à proximité." }]],
     "ios": { "supportsTablet": true },
-    "android": { "package": "gm.yougo.driver", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] }
+    "android": { "package": "gm.yougo.driver", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] },
+    "extra": {
+      "eas": {
+        "projectId": "03fe1fcf-12d3-4407-a8a0-962c8c6b7a34"
+      }
+    }
   }
 }
