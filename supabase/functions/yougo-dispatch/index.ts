@@ -32,7 +32,37 @@ Deno.serve(async req=>{
   if(ae||!u)return json({error:"Invalid session"},401);const b=await req.json();
   if(b.action==="apply_driver"){
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
-   const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
+   const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability,licence_number,service_area,application_submitted_at").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
+  }
+  if(b.action==="submit_driver_application"){
+   const fullName=typeof b.fullName==="string"?b.fullName.trim():"";
+   const phone=typeof b.phone==="string"?b.phone.trim():"";
+   const address=typeof b.address==="string"?b.address.trim():"";
+   const licenceNumber=typeof b.licenceNumber==="string"?b.licenceNumber.trim():"";
+   const serviceArea=typeof b.serviceArea==="string"?b.serviceArea.trim():"";
+   if(fullName.length<3||phone.length<7||address.length<4||licenceNumber.length<4||serviceArea.length<2)
+    return json({error:"Complete name, phone, address, licence number and service area are required"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status").eq("user_id",u.id).single();if(de||!d)return json({error:"Driver profile not found"},404);
+   if(d.approval_status==="approved"||d.approval_status==="suspended")return json({error:"This driver application cannot be edited in its current status"},409);
+   const {error:pe}=await admin.from("profiles").update({full_name:fullName,phone,address,updated_at:new Date().toISOString()}).eq("id",u.id);if(pe)throw pe;
+   const {data,error}=await admin.from("driver_profiles").update({licence_number:licenceNumber,service_area:serviceArea,application_submitted_at:new Date().toISOString(),approval_status:"pending",updated_at:new Date().toISOString()}).eq("id",d.id).select("id,approval_status,availability,licence_number,service_area,application_submitted_at").single();if(error)throw error;
+   return json({driver:data,submitted:true});
+  }
+  if(b.action==="register_document"){
+   const allowed=["driver_licence","national_id","vehicle_registration","vehicle_insurance"];
+   if(!allowed.includes(b.documentType)||typeof b.storagePath!=="string"||typeof b.mimeType!=="string"||!["image/jpeg","image/png","application/pdf"].includes(b.mimeType)||typeof b.entityType!=="string"||typeof b.entityId!=="string")
+    return json({error:"Invalid document details"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).single();if(de||!d)return json({error:"Driver application required"},403);
+   const expectedPrefix=b.entityType==="driver_profile"?`${u.id}/driver_profile/${d.id}/`:`${u.id}/vehicle/${b.entityId}/`;
+   if(!["driver_profile","vehicle"].includes(b.entityType)||!b.storagePath.startsWith(expectedPrefix))return json({error:"Document path does not belong to this driver"},403);
+   if(b.entityType==="driver_profile"&&(!["driver_licence","national_id"].includes(b.documentType)||b.entityId!==d.id))return json({error:"Invalid driver document type"},400);
+   if(b.entityType==="vehicle"){
+    if(!["vehicle_registration","vehicle_insurance"].includes(b.documentType))return json({error:"Invalid vehicle document type"},400);
+    const {data:v,error:ve}=await admin.from("vehicles").select("id").eq("id",b.entityId).eq("driver_profile_id",d.id).maybeSingle();if(ve)throw ve;if(!v)return json({error:"Vehicle not found"},404);
+   }
+   const {data:signed,error:se}=await admin.storage.from("yougo-driver-documents").createSignedUrl(b.storagePath,60);if(se||!signed)return json({error:"Uploaded file not found"},400);
+   const {data:doc,error}=await admin.from("driver_documents").insert({driver_profile_id:d.id,entity_type:b.entityType,entity_id:b.entityId,document_type:b.documentType,storage_path:b.storagePath,mime_type:b.mimeType}).select("id,document_type,review_status,created_at").single();if(error)throw error;
+   return json({document:doc},201);
   }
   if(b.action==="get_offers"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
