@@ -44,7 +44,7 @@ Deno.serve(async req=>{
     return json({error:"Complete name, phone, address, licence number and service area are required"},400);
    const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status").eq("user_id",u.id).single();if(de||!d)return json({error:"Driver profile not found"},404);
    if(d.approval_status==="approved"||d.approval_status==="suspended")return json({error:"This driver application cannot be edited in its current status"},409);
-   const {error:pe}=await admin.from("profiles").update({full_name:fullName,phone,address,updated_at:new Date().toISOString()}).eq("id",u.id);if(pe)throw pe;
+   const {error:pe}=await admin.from("profiles").update({full_name:fullName,phone,address,account_role:"driver",updated_at:new Date().toISOString()}).eq("id",u.id);if(pe)throw pe;
    const {data,error}=await admin.from("driver_profiles").update({licence_number:licenceNumber,service_area:serviceArea,application_submitted_at:new Date().toISOString(),approval_status:"pending",updated_at:new Date().toISOString()}).eq("id",d.id).select("id,approval_status,availability,licence_number,service_area,application_submitted_at").single();if(error)throw error;
    return json({driver:data,submitted:true});
   }
