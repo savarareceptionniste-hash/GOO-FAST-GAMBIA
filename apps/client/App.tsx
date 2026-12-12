@@ -587,7 +587,7 @@ export default function App() {
                             <Text style={styles.label}>{t(language, "Tarif estimé")}</Text>
                             {ride.fare_estimate_gmd == null ? <Text style={styles.hint}>{t(language, "Cette course n’a pas de tarif enregistré.")}</Text> : <Text style={styles.historyFare}>{Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} {ride.currency ?? "GMD"}</Text>}
                             <Text style={styles.hint}>{t(language, "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.")}</Text>
-                            <Action label={receiptBusyRideId === ride.id ? t(language, "Préparation du reçu PDF…") : t(language, "Télécharger / partager le PDF")} onPress={() => shareRideReceiptPdf(ride)} disabled={receiptBusyRideId !== null} />
+                            <Action label={receiptBusyRideId === ride.id || !historyAddresses[ride.id] || !historyReceiptData[ride.id] ? t(language, "Préparation du reçu PDF…") : t(language, "Télécharger / partager le PDF")} onPress={() => shareRideReceiptPdf(ride)} disabled={receiptBusyRideId !== null || !historyAddresses[ride.id] || !historyReceiptData[ride.id]} />
                             <View style={styles.receiptDivider} />
                             <Text style={styles.label}>{t(language, "Événements de la course")}</Text>
                             {(historyReceiptData[ride.id]?.events ?? []).map(event => <Text key={event.id} style={styles.hint}>• {eventLabel(event.event_type, language)} · {new Date(event.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>)}
