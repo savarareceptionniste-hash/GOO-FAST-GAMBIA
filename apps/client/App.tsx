@@ -153,6 +153,27 @@ const ENGLISH: Record<string, string> = {
   "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.": "Hello YOUGO team, I need help with my account or a ride.",
   "Le partage n’est pas disponible sur cet appareil.": "Sharing is not available on this device.",
   "Protection du compte": "Account protection",
+  "Changer mon mot de passe": "Change my password",
+  "Mot de passe actuel": "Current password",
+  "Nouveau mot de passe": "New password",
+  "Confirmer le nouveau mot de passe": "Confirm new password",
+  "Mettre à jour le mot de passe": "Update password",
+  "Mot de passe mis à jour.": "Password updated.",
+  "Les mots de passe ne correspondent pas.": "Passwords do not match.",
+  "Le nouveau mot de passe doit contenir au moins 8 caractères.": "The new password must contain at least 8 characters.",
+  "Saisissez votre mot de passe actuel.": "Enter your current password.",
+  "Impossible de modifier le mot de passe.": "Could not update password.",
+  "Renvoyer l’e-mail de confirmation": "Resend confirmation email",
+  "E-mail de confirmation envoyé. Vérifiez votre boîte de réception.": "Confirmation email sent. Check your inbox.",
+  "Impossible d’envoyer l’e-mail de confirmation.": "Could not send the confirmation email.",
+  "Mot de passe oublié ?": "Forgot your password?",
+  "Envoyer un lien de réinitialisation": "Send password reset link",
+  "Lien de réinitialisation envoyé. Consultez votre e-mail.": "Password reset link sent. Check your email.",
+  "Impossible d’envoyer le lien de réinitialisation.": "Could not send the reset link.",
+  "La réinitialisation nécessite une adresse e-mail valide sur votre compte.": "Password reset requires a valid email address on your account.",
+  "Utilisez un mot de passe différent de vos autres comptes.": "Use a password different from your other accounts.",
+  "Pour modifier votre mot de passe, confirmez d’abord l’ancien.": "To change your password, confirm your current one first.",
+  "Vérification de l’adresse e-mail": "Email verification",
   "Utilisez un mot de passe unique et ne le partagez jamais. YOUGO ne vous demandera jamais votre mot de passe par message.": "Use a unique password and never share it. YOUGO will never ask for your password by message.",
   "Adresse e-mail confirmée": "Email address confirmed",
   "Adresse e-mail non confirmée": "Email address not confirmed",
@@ -398,6 +419,11 @@ export default function App() {
   const [businessRequestBusy, setBusinessRequestBusy] = useState(false);
   const [supportSending, setSupportSending] = useState(false);
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
+  const [securityCurrentPassword, setSecurityCurrentPassword] = useState("");
+  const [securityNewPassword, setSecurityNewPassword] = useState("");
+  const [securityConfirmPassword, setSecurityConfirmPassword] = useState("");
+  const [securityPasswordBusy, setSecurityPasswordBusy] = useState(false);
+  const [securityEmailBusy, setSecurityEmailBusy] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
   const [promoCode, setPromoCode] = useState("");
   const [driverApplicantName, setDriverApplicantName] = useState("");
@@ -751,6 +777,60 @@ export default function App() {
     } catch (error) {
       Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Le signalement n’a pas pu être envoyé."));
     } finally { setSupportSending(false); }
+  }
+
+  async function updateAccountPassword() {
+    if (!session?.user.email || securityPasswordBusy) return;
+    if (!securityCurrentPassword) {
+      Alert.alert(t(language, "Protection du compte"), t(language, "Saisissez votre mot de passe actuel."));
+      return;
+    }
+    if (securityNewPassword.length < 8) {
+      Alert.alert(t(language, "Mot de passe trop court"), t(language, "Le nouveau mot de passe doit contenir au moins 8 caractères."));
+      return;
+    }
+    if (securityNewPassword !== securityConfirmPassword) {
+      Alert.alert(t(language, "Protection du compte"), t(language, "Les mots de passe ne correspondent pas."));
+      return;
+    }
+    setSecurityPasswordBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: securityNewPassword,
+        current_password: securityCurrentPassword
+      });
+      if (error) throw error;
+      setSecurityCurrentPassword(""); setSecurityNewPassword(""); setSecurityConfirmPassword("");
+      Alert.alert(t(language, "Protection du compte"), t(language, "Mot de passe mis à jour."));
+    } catch (error) {
+      Alert.alert(t(language, "Protection du compte"), error instanceof Error ? error.message : t(language, "Impossible de modifier le mot de passe."));
+    } finally { setSecurityPasswordBusy(false); }
+  }
+
+  async function resendAccountConfirmation() {
+    const accountEmail = session?.user.email;
+    if (!accountEmail || securityEmailBusy || session.user.email_confirmed_at) return;
+    setSecurityEmailBusy(true);
+    try {
+      const { error } = await supabase.auth.resend({ type: "signup", email: accountEmail });
+      if (error) throw error;
+      Alert.alert(t(language, "Vérification de l’adresse e-mail"), t(language, "E-mail de confirmation envoyé. Vérifiez votre boîte de réception."));
+    } catch (error) {
+      Alert.alert(t(language, "Vérification de l’adresse e-mail"), error instanceof Error ? error.message : t(language, "Impossible d’envoyer l’e-mail de confirmation."));
+    } finally { setSecurityEmailBusy(false); }
+  }
+
+  async function requestPasswordReset() {
+    const accountEmail = session?.user.email;
+    if (!accountEmail || securityEmailBusy) return;
+    setSecurityEmailBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(accountEmail);
+      if (error) throw error;
+      Alert.alert(t(language, "Protection du compte"), t(language, "Lien de réinitialisation envoyé. Consultez votre e-mail."));
+    } catch (error) {
+      Alert.alert(t(language, "Protection du compte"), error instanceof Error ? error.message : t(language, "Impossible d’envoyer le lien de réinitialisation."));
+    } finally { setSecurityEmailBusy(false); }
   }
 
   async function shareSecurityRide(ride: Ride) {
@@ -1459,6 +1539,16 @@ export default function App() {
                       <Text style={styles.label}>{t(language, "Adresse e-mail")}</Text>
                       <Text style={styles.hint}>{session?.user.email || t(language, "Non connecté")}</Text>
                       <Text style={styles.hint}>{session?.user.email_confirmed_at ? "✓ " + t(language, "Adresse e-mail confirmée") : "• " + t(language, "Adresse e-mail non confirmée")}</Text>
+                      {!session?.user.email_confirmed_at ? <Action label={securityEmailBusy ? "…" : t(language, "Renvoyer l’e-mail de confirmation")} onPress={resendAccountConfirmation} disabled={securityEmailBusy} secondary /> : null}
+                      <Text style={styles.hint}>{t(language, "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.")}</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Changer mon mot de passe")}</Text>
+                    <Text style={styles.hint}>{t(language, "Pour modifier votre mot de passe, confirmez d’abord l’ancien.")}</Text>
+                    <TextInput style={styles.input} value={securityCurrentPassword} onChangeText={setSecurityCurrentPassword} placeholder={t(language, "Mot de passe actuel")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
+                    <TextInput style={styles.input} value={securityNewPassword} onChangeText={setSecurityNewPassword} placeholder={t(language, "Nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
+                    <TextInput style={styles.input} value={securityConfirmPassword} onChangeText={setSecurityConfirmPassword} placeholder={t(language, "Confirmer le nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
+                    <Action label={securityPasswordBusy ? "…" : t(language, "Mettre à jour le mot de passe")} onPress={updateAccountPassword} disabled={securityPasswordBusy || !securityCurrentPassword || !securityNewPassword || !securityConfirmPassword} />
+                    <Action label={securityEmailBusy ? "…" : t(language, "Mot de passe oublié ?")} onPress={requestPasswordReset} disabled={securityEmailBusy || !session?.user.email} secondary />
                       <Text style={styles.hint}>{t(language, "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.")}</Text>
                     </View>
                     <Text style={styles.label}>{t(language, "Partager mon trajet")}</Text>
