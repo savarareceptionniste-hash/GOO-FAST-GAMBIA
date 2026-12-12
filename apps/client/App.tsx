@@ -8,6 +8,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string };
 type RideEvent = { id: string; event_type: string; created_at: string };
 type RideConfirmation = { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null };
+type RideTracking = { latitude: number; longitude: number; recordedAt: string; distanceMeters: number | null };
 type Language = "en" | "fr";
 type AccountRole = "admin" | "passenger" | "driver";
 
@@ -42,6 +43,12 @@ const ENGLISH: Record<string, string> = {
   "Appeler le chauffeur": "Call driver", "Coordonnées du chauffeur indisponibles": "Driver contact details unavailable",
   "Véhicule : ": "Vehicle: ", "Référence : ": "Reference: ",
   "Dernières mises à jour": "Latest updates",
+  "Le chauffeur est en route": "Your driver is on the way",
+  "Votre chauffeur se dirige vers le point de prise en charge.": "Your driver is heading to your pickup point.",
+  "Position GPS du chauffeur en attente…": "Waiting for the driver GPS location…",
+  "en ligne droite du point de prise en charge": "in a straight line from pickup",
+  "Position actualisée": "Location updated",
+  "La distance est une estimation directe, pas un itinéraire routier ni une heure d’arrivée.": "Distance is a straight-line estimate, not a road route or arrival time.",
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
   "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The status updates automatically. The driver's live location is not available in this version yet.",
   "Mes dernières courses": "My recent rides", "Aucune course pour le moment.": "No rides yet.",
@@ -134,6 +141,7 @@ export default function App() {
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [rideConfirmation, setRideConfirmation] = useState<RideConfirmation | null>(null);
+  const [rideTracking, setRideTracking] = useState<RideTracking | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const searchPulse = useRef(new Animated.Value(0.94)).current;
@@ -204,7 +212,13 @@ export default function App() {
             const detail = await dispatch("get_ride_confirmation", { rideId: currentRide.id });
             if (active) setRideConfirmation(detail.confirmation ?? null);
           } catch { if (active) setRideConfirmation(null); }
-        } else if (active) setRideConfirmation(null);
+        } else if (active) { setRideConfirmation(null); setRideTracking(null); }
+        if (currentRide && ["assigned", "driver_arriving"].includes(currentRide.status)) {
+          try {
+            const tracking = await dispatch("get_ride_tracking", { rideId: currentRide.id });
+            if (active) setRideTracking(tracking.location ?? null);
+          } catch { if (active) setRideTracking(null); }
+        } else if (active) setRideTracking(null);
         if (currentRide) {
           const { data: events } = await supabase.from("ride_events")
             .select("id,event_type,created_at").eq("ride_id", currentRide.id)
@@ -231,6 +245,13 @@ export default function App() {
     pulse.start();
     return () => pulse.stop();
   }, [activeRide?.status, searchPulse]);
+
+  function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
+    const rad = (value: number) => value * Math.PI / 180;
+    const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
 
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
@@ -491,6 +512,15 @@ export default function App() {
               <Text style={styles.confirmationLabel}>{t(language, "Véhicule")}</Text>
               <Text style={styles.confirmationValue}>{[rideConfirmation.vehicleMake, rideConfirmation.vehicleModel, rideConfirmation.vehicleCategory === "tuk_tuk" ? t(language, "Tuk Tuk") : t(language, "Voiture")].filter(Boolean).join(" · ")}</Text>
               {rideConfirmation.registrationNumber ? <Text style={styles.confirmationPlate}>{t(language, "Immatriculation")}: {rideConfirmation.registrationNumber}</Text> : null}
+            </View>
+          ) : null}
+          {activeRide && ["assigned", "driver_arriving"].includes(activeRide.status) ? (
+            <View style={styles.confirmationPanel}>
+              <Text style={styles.confirmationTitle}>{t(language, "Le chauffeur est en route")}</Text>
+              <Text style={styles.confirmationDescription}>{t(language, "Votre chauffeur se dirige vers le point de prise en charge.")}</Text>
+              {rideTracking?.distanceMeters != null ? <Text style={styles.confirmationValue}>{(rideTracking.distanceMeters / 1000).toFixed(1)} km {t(language, "en ligne droite du point de prise en charge")}</Text> : <Text style={styles.hint}>{t(language, "Position GPS du chauffeur en attente…")}</Text>}
+              {rideTracking ? <Text style={styles.hint}>{t(language, "Position actualisée")}: {new Date(rideTracking.recordedAt).toLocaleTimeString(language === "fr" ? "fr-FR" : "en-GB")}</Text> : null}
+              <Text style={styles.hint}>{t(language, "La distance est une estimation directe, pas un itinéraire routier ni une heure d’arrivée.")}</Text>
             </View>
           ) : null}
           {activeRide && ["searching", "offered"].includes(activeRide.status) ? (
