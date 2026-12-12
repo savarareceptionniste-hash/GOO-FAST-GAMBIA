@@ -130,6 +130,26 @@ const ENGLISH: Record<string, string> = {
   "Ouvrir YOUGO Operations": "Open YOUGO Operations",
   "Le profil de ce compte n’a pas pu être vérifié. Réessaie ou contacte l’administrateur.": "This account profile could not be verified. Try again or contact the administrator.",
   "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app."
+  "À propos de YOUGO": "About YOUGO",
+  "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
+  "Version de l’application": "App version",
+  "Conditions d’utilisation": "Terms of use",
+  "Politique de confidentialité": "Privacy policy",
+  "Résumé des conditions": "Terms summary",
+  "YOUGO met en relation les clients et les chauffeurs disponibles.": "YOUGO connects customers with available drivers.",
+  "Les informations de prise en charge et de destination doivent être exactes.": "Pickup and destination details must be accurate.",
+  "Le chauffeur, la disponibilité du service et le tarif doivent être confirmés avant le départ.": "The driver, service availability and fare must be confirmed before the trip.",
+  "Les paiements électroniques ne sont pas activés dans cette version. Confirmez le paiement directement avec le chauffeur.": "Electronic payments are not enabled in this version. Confirm payment directly with the driver.",
+  "Utilisez le service avec respect et ne communiquez jamais votre mot de passe.": "Use the service respectfully and never share your password.",
+  "Résumé de la confidentialité": "Privacy summary",
+  "YOUGO Client utilise les informations nécessaires à la création du compte et à la gestion des courses.": "YOUGO Client uses information needed to create your account and manage rides.",
+  "Ces informations peuvent inclure votre nom, votre adresse e-mail, votre numéro de téléphone facultatif, votre position, les lieux de départ et d’arrivée et l’historique des courses.": "This information may include your name, email address, optional phone number, location, pickup and destination and ride history.",
+  "Les données du compte et des courses sont traitées par les services YOUGO nécessaires au fonctionnement de l’application.": "Account and ride data is processed by YOUGO services needed to operate the app.",
+  "Les adresses favorites sont enregistrées localement sur cet appareil.": "Saved addresses are stored locally on this device.",
+  "Lorsque vous partagez un trajet ou contactez l’assistance, vous choisissez vous-même l’application destinataire et les informations envoyées.": "When you share a ride or contact support, you choose the receiving app and the information sent.",
+  "Ne partagez pas votre mot de passe. N’accordez l’accès à votre position que lorsque cela est nécessaire pour votre course.": "Do not share your password. Allow location access only when needed for your ride.",
+  "Document d’information provisoire": "Provisional information document",
+  "Ces textes sont un résumé informatif dans l’application, pas encore les conditions juridiques complètes. Les coordonnées officielles de YOUGO, les règles détaillées de conservation des données et les modalités d’exercice des droits doivent être validées avant publication définitive.": "These in-app texts are an informational summary, not yet the complete legal terms. YOUGO’s official contact details, detailed data-retention rules and how to exercise privacy rights must be confirmed before final publication.",
 };
 function t(language: Language, french: string) { return language === "fr" ? french : (ENGLISH[french] ?? french); }
 function escapeHtml(value: unknown) { return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\'/g, "&#39;"); }
@@ -189,6 +209,7 @@ export default function App() {
   const [supportDescription, setSupportDescription] = useState("");
   const [supportSending, setSupportSending] = useState(false);
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
+  const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -747,6 +768,51 @@ export default function App() {
             </View>
             {menuSection ? (
               <View>
+                {menuSection === "Informations" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "À propos de YOUGO")}</Text>
+                    <View style={styles.historyDetails}>
+                      <Text style={styles.receiptTitle}>YOUGO</Text>
+                      <Text style={styles.hint}>Goo Fast Gambia</Text>
+                      <Text style={styles.hint}>{t(language, "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.")}</Text>
+                      <Text style={styles.label}>{t(language, "Version de l’application")}</Text>
+                      <Text style={styles.rideStatus}>1.0.0</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Conditions d’utilisation")}</Text>
+                    <TouchableOpacity accessibilityRole="button" style={styles.historyRide} onPress={() => setInfoExpanded(infoExpanded === "terms" ? null : "terms")}>
+                      <Text style={styles.rideStatus}>{t(language, "Résumé des conditions")} {infoExpanded === "terms" ? "−" : "+"}</Text>
+                      {infoExpanded === "terms" ? (
+                        <View>
+                          {[
+                            "YOUGO met en relation les clients et les chauffeurs disponibles.",
+                            "Les informations de prise en charge et de destination doivent être exactes.",
+                            "Le chauffeur, la disponibilité du service et le tarif doivent être confirmés avant le départ.",
+                            "Les paiements électroniques ne sont pas activés dans cette version. Confirmez le paiement directement avec le chauffeur.",
+                            "Utilisez le service avec respect et ne communiquez jamais votre mot de passe."
+                          ].map(line => <Text key={line} style={styles.hint}>• {t(language, line)}</Text>)}
+                        </View>
+                      ) : null}
+                    </TouchableOpacity>
+                    <Text style={styles.label}>{t(language, "Politique de confidentialité")}</Text>
+                    <TouchableOpacity accessibilityRole="button" style={styles.historyRide} onPress={() => setInfoExpanded(infoExpanded === "privacy" ? null : "privacy")}>
+                      <Text style={styles.rideStatus}>{t(language, "Résumé de la confidentialité")} {infoExpanded === "privacy" ? "−" : "+"}</Text>
+                      {infoExpanded === "privacy" ? (
+                        <View>
+                          {[
+                            "YOUGO Client utilise les informations nécessaires à la création du compte et à la gestion des courses.",
+                            "Ces informations peuvent inclure votre nom, votre adresse e-mail, votre numéro de téléphone facultatif, votre position, les lieux de départ et d’arrivée et l’historique des courses.",
+                            "Les données du compte et des courses sont traitées par les services YOUGO nécessaires au fonctionnement de l’application.",
+                            "Les adresses favorites sont enregistrées localement sur cet appareil.",
+                            "Lorsque vous partagez un trajet ou contactez l’assistance, vous choisissez vous-même l’application destinataire et les informations envoyées.",
+                            "Ne partagez pas votre mot de passe. N’accordez l’accès à votre position que lorsque cela est nécessaire pour votre course."
+                          ].map(line => <Text key={line} style={styles.hint}>• {t(language, line)}</Text>)}
+                        </View>
+                      ) : null}
+                    </TouchableOpacity>
+                    <Text style={[styles.hint, { marginTop: 12 }]}>{t(language, "Document d’information provisoire")}</Text>
+                    <Text style={styles.hint}>{t(language, "Ces textes sont un résumé informatif dans l’application, pas encore les conditions juridiques complètes. Les coordonnées officielles de YOUGO, les règles détaillées de conservation des données et les modalités d’exercice des droits doivent être validées avant publication définitive.")}</Text>
+                  </View>
+                ) : null}
                 {menuSection === "Sécurité" ? (
                   <View>
                     <Text style={styles.label}>{t(language, "Informations de sécurité")}</Text>
