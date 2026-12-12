@@ -18,6 +18,19 @@ type AccountRole = "admin" | "passenger" | "driver";
 const ENGLISH: Record<string, string> = {
   "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
   "Votre trajet commence ici": "Your ride starts here",
+  "Préférences de notifications": "Notification preferences",
+  "Mises à jour de mes courses": "Ride updates",
+  "Offres et réductions": "Offers and discounts",
+  "Ces choix sont enregistrés sur cet appareil. Les notifications push ne sont pas encore activées dans YOUGO.": "These choices are saved on this device. Push notifications are not yet enabled in YOUGO.",
+  "Préférences de confidentialité": "Privacy preferences",
+  "Vos données de compte et de trajet sont utilisées pour fournir le service. Consultez la rubrique Informations pour le détail.": "Your account and ride data are used to provide the service. See Information for details.",
+  "Aucun partage public automatique de votre trajet n’est activé. Vous choisissez vous-même quand partager un trajet.": "No automatic public sharing of your ride is enabled. You choose when to share a ride.",
+  "Préférences du compte": "Account preferences",
+  "Véhicule préféré": "Preferred vehicle",
+  "Utiliser ce véhicule par défaut lors d’une nouvelle demande.": "Use this vehicle by default for a new request.",
+  "Enregistré sur cet appareil": "Saved on this device",
+  "Les paramètres sensibles du compte, du mot de passe et de sécurité ne peuvent pas être modifiés ici.": "Sensitive account, password and security settings cannot be changed here.",
+  "Impossible d’enregistrer cette préférence.": "Could not save this preference.",
   "Paramètres": "Settings", "Langue de l’application": "App language",
   "Choisissez la langue de YOUGO Client.": "Choose the language for YOUGO Client.",
   "Compte": "Account", "Non connecté": "Not signed in", "À propos": "About",
@@ -299,6 +312,9 @@ export default function App() {
   const [introCompleted, setIntroCompleted] = useState(false);
   const logoScale = useRef(new Animated.Value(1)).current;
   const [language, setLanguage] = useState<Language>("en");
+  const [notifyRideUpdates, setNotifyRideUpdates] = useState(true);
+  const [notifyOffers, setNotifyOffers] = useState(false);
+  const [preferredVehicle, setPreferredVehicle] = useState<"car" | "tuk_tuk">("car");
   const [showSettings, setShowSettings] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [menuSection, setMenuSection] = useState<string | null>(null);
@@ -390,6 +406,32 @@ export default function App() {
     return () => pulse.stop();
   }, [logoScale]);
 
+  useEffect(() => {
+    let active = true;
+    Promise.all([AsyncStorage.getItem("yougo.client.notifyRideUpdates"), AsyncStorage.getItem("yougo.client.notifyOffers"), AsyncStorage.getItem("yougo.client.preferredVehicle")])
+      .then(([rideUpdates, offers, vehicle]) => {
+        if (!active) return;
+        if (rideUpdates !== null) setNotifyRideUpdates(rideUpdates === "true");
+        if (offers !== null) setNotifyOffers(offers === "true");
+        if (vehicle === "car" || vehicle === "tuk_tuk") { setPreferredVehicle(vehicle); setCategory(vehicle); }
+      }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  async function saveLocalPreference(key: string, value: string) {
+    try { await AsyncStorage.setItem(key, value); }
+    catch { Alert.alert(t(language, "Paramètres"), t(language, "Impossible d’enregistrer cette préférence.")); }
+  }
+  async function changePreferredVehicle(vehicle: "car" | "tuk_tuk") {
+    setPreferredVehicle(vehicle); setCategory(vehicle);
+    await saveLocalPreference("yougo.client.preferredVehicle", vehicle);
+  }
+  async function changeRideNotifications(enabled: boolean) {
+    setNotifyRideUpdates(enabled); await saveLocalPreference("yougo.client.notifyRideUpdates", String(enabled));
+  }
+  async function changeOfferNotifications(enabled: boolean) {
+    setNotifyOffers(enabled); await saveLocalPreference("yougo.client.notifyOffers", String(enabled));
+  }
   useEffect(() => {
     AsyncStorage.getItem("yougo.client.language").then(saved => {
       if (saved === "en" || saved === "fr") setLanguage(saved);
@@ -1353,6 +1395,20 @@ export default function App() {
             <Text style={styles.hint}>{t(language, "Choisissez la langue de YOUGO Client.")}</Text>
             <Action label={language === "en" ? "✓ English" : "English"} onPress={() => changeLanguage("en")} secondary={language !== "en"} />
             <Action label={language === "fr" ? "✓ Français" : "Français"} onPress={() => changeLanguage("fr")} secondary={language !== "fr"} />
+            <Text style={styles.label}>{t(language, "Préférences de notifications")}</Text>
+            <Text style={styles.hint}>{t(language, "Ces choix sont enregistrés sur cet appareil. Les notifications push ne sont pas encore activées dans YOUGO.")}</Text>
+            <Action label={(notifyRideUpdates ? "✓ " : "") + t(language, "Mises à jour de mes courses")} onPress={() => changeRideNotifications(!notifyRideUpdates)} secondary={!notifyRideUpdates} />
+            <Action label={(notifyOffers ? "✓ " : "") + t(language, "Offres et réductions")} onPress={() => changeOfferNotifications(!notifyOffers)} secondary={!notifyOffers} />
+            <Text style={styles.label}>{t(language, "Préférences de confidentialité")}</Text>
+            <Text style={styles.hint}>{t(language, "Vos données de compte et de trajet sont utilisées pour fournir le service. Consultez la rubrique Informations pour le détail.")}</Text>
+            <Text style={styles.hint}>{t(language, "Aucun partage public automatique de votre trajet n’est activé. Vous choisissez vous-même quand partager un trajet.")}</Text>
+            <Action label={t(language, "Informations")} onPress={() => { setShowSettings(false); setMenuSection("Informations"); setShowMenu(true); }} secondary />
+            <Text style={styles.label}>{t(language, "Préférences du compte")}</Text>
+            <Text style={styles.hint}>{t(language, "Véhicule préféré")} · {t(language, "Utiliser ce véhicule par défaut lors d’une nouvelle demande.")}</Text>
+            <Action label={(preferredVehicle === "car" ? "✓ " : "") + t(language, "Voiture")} onPress={() => changePreferredVehicle("car")} secondary={preferredVehicle !== "car"} />
+            <Action label={(preferredVehicle === "tuk_tuk" ? "✓ " : "") + t(language, "Tuk Tuk")} onPress={() => changePreferredVehicle("tuk_tuk")} secondary={preferredVehicle !== "tuk_tuk"} />
+            <Text style={styles.hint}>{t(language, "Enregistré sur cet appareil")}</Text>
+            <Text style={styles.hint}>{t(language, "Les paramètres sensibles du compte, du mot de passe et de sécurité ne peuvent pas être modifiés ici.")}</Text>
             <Text style={styles.label}>{t(language, "Compte")}</Text>
             <Text style={styles.hint}>{session?.user.email || t(language, "Non connecté")}</Text>
             <Text style={styles.label}>{t(language, "À propos")}</Text>
