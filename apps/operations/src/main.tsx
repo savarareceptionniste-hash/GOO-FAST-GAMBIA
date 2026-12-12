@@ -493,8 +493,8 @@ function App() {
 function Brand() { return <header><div className="brand">YOUGO</div><div className="tagline">Goo Fast Gambia</div></header>; }
 function Stat({ label, value }: { label: string; value: number }) { return <article className="stat"><span>{label}</span><strong>{value.toLocaleString("fr-FR")}</strong></article>; }
 function Status({ value }: { value: string }) {
-  const tone = value === "approved" ? "good" : value === "rejected" || value === "suspended" ? "bad" : "pending";
-  const label = value === "approved" ? "Approuvé" : value === "rejected" ? "Rejeté" : value === "suspended" ? "Suspendu" : "En attente";
+  const tone = value === "approved" || value === "active" ? "good" : value === "rejected" || value === "suspended" || value === "inactive" ? "bad" : "pending";
+  const label = value === "approved" ? "Approuvé" : value === "active" ? "Actif" : value === "inactive" ? "Inactif" : value === "rejected" ? "Rejeté" : value === "suspended" ? "Suspendu" : "En attente";
   return <span className={`status ${tone}`}>{label}</span>;
 }
 function ApprovalActions({ entityId, status, busy, onChange }: { entityId: string; status: string; busy: boolean; onChange: (status: "approved" | "rejected" | "suspended") => void }) {
