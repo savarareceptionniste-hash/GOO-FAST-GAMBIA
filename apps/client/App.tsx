@@ -139,6 +139,7 @@ export default function App() {
   useEffect(() => {
     if (!session) { setAccountRole(null); setRides([]); setRideEvents([]); return; }
     let active = true;
+    setAccountRole(null);
     setRoleLoading(true);
     supabase.from("profiles").select("account_role").eq("id", session.user.id).single()
       .then(({ data, error }) => {
