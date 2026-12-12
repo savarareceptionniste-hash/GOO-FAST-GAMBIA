@@ -7,6 +7,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 type Driver = { id: string; approval_status: string; availability: string };
 type Vehicle = { id: string; category: string; approval_status: string };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
+type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -16,6 +17,7 @@ export default function App() {
   const [driver, setDriver] = useState<Driver | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [activeRide, setActiveRide] = useState<DriverActiveRide | null>(null);
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [registration, setRegistration] = useState("");
   const [make, setMake] = useState("");
@@ -44,7 +46,7 @@ export default function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || !driver || driver.approval_status !== "approved" || driver.availability !== "online") {
+    if (!session || !driver || driver.approval_status !== "approved" || !["online", "on_trip"].includes(driver.availability)) {
       watch.current?.remove(); watch.current = null; return;
     }
     let active = true;
@@ -72,9 +74,10 @@ export default function App() {
     if (!session || !driver) return;
     let active = true;
     const load = async () => {
-      const [v, offerResult] = await Promise.all([
+      const [v, offerResult, activeResult] = await Promise.all([
         supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
         dispatch("get_offers"),
+        dispatch("get_driver_active_ride"),
       ]);
       if (active) {
         const pending = (offerResult.offers ?? []) as Offer[];
@@ -84,12 +87,24 @@ export default function App() {
         }
         setVehicles((v.data ?? []) as Vehicle[]);
         setOffers(pending.filter(item => new Date(item.expires_at).getTime() > now));
+        setActiveRide(activeResult.ride ?? null);
       }
     };
     void load();
     const timer = setInterval(() => { void load(); }, 4000);
     return () => { active = false; clearInterval(timer); };
   }, [session, driver?.id]);
+
+  async function updateRideStatus(status: "driver_arriving" | "arrived") {
+    if (!activeRide) return;
+    setBusy(true);
+    try {
+      await dispatch("update_ride_status", { rideId: activeRide.id, status });
+      setActiveRide(current => current ? { ...current, status } : current);
+      setMessage(status === "driver_arriving" ? "Vous êtes en route vers le client." : "Vous êtes arrivé au point de prise en charge.");
+    } catch (e) { Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible."); }
+    finally { setBusy(false); }
+  }
 
   async function authenticate(signUp: boolean) {
     if (!email.trim() || password.length < 6) { Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 6 caractères."); return; }
@@ -174,6 +189,13 @@ export default function App() {
             <Action label="Enregistrer le véhicule" onPress={registerVehicle} disabled={busy} />
             {vehicles.map(v => <Text key={v.id} style={styles.hint}>{v.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — validation : {v.approval_status}</Text>)}
           </View>
+          {activeRide ? <View style={styles.panel}>
+            <Text style={styles.section}>{activeRide.status === "arrived" ? "Vous êtes arrivé" : "Course acceptée"}</Text>
+            <Text style={styles.hint}>Référence : {activeRide.id.slice(0, 8)}</Text>
+            <Text style={styles.hint}>Point de prise en charge : {activeRide.pickup_lat.toFixed(5)}, {activeRide.pickup_lng.toFixed(5)}</Text>
+            {activeRide.status === "assigned" ? <Action label="Je suis en route" onPress={() => updateRideStatus("driver_arriving")} disabled={busy} /> : null}
+            {activeRide.status === "driver_arriving" ? <Action label="Je suis arrivé au point de prise en charge" onPress={() => updateRideStatus("arrived")} disabled={busy} /> : null}
+          </View> : null}
           <View style={styles.panel}>
             <Text style={styles.section}>Offres de course ({offers.length})</Text>
             {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
