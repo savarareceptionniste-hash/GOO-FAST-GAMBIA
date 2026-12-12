@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, Animated, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
@@ -24,9 +24,13 @@ const ENGLISH: Record<string, string> = {
   "Créer mon compte": "Create account", "J'ai déjà un compte : me connecter": "I already have an account: sign in",
   "Créer un nouveau compte": "Create a new account", "Connecté : ": "Signed in: ",
   "Commander une course": "Request a ride", "Type de véhicule": "Vehicle type", "Voiture": "Car",
-  "Destination — coordonnées GPS": "Destination — GPS coordinates", "Latitude (ex. 13.4549)": "Latitude (e.g. 13.4549)",
-  "Longitude (ex. -16.5790)": "Longitude (e.g. -16.5790)",
-  "Votre position actuelle définit automatiquement le départ.": "Your current location is used as the pickup point.",
+  "Prise en charge": "Pickup", "Destination": "Destination", "Où allez-vous ?": "Where are you going?",
+  "Votre position est en cours de localisation…": "Finding your current location…", "Position actuelle introuvable.": "Current location could not be found.",
+  "Position actuelle": "Current location", "Rechercher cette destination": "Search this destination",
+  "Destination sélectionnée : ": "Selected destination: ", "Choisissez une destination avant de commander.": "Choose a destination before requesting a ride.",
+  "Aucun résultat pour cette adresse. Essayez un nom de quartier ou de lieu plus précis.": "No result for this address. Try a more specific neighborhood or place name.",
+  "Ouvrir dans Google Maps": "Open in Google Maps", "Carte": "Map", "Saisissez un quartier, une rue ou un établissement.": "Enter a neighborhood, street, or place.",
+  "La recherche de destination a échoué.": "Destination search failed.",
   "Trouver un chauffeur": "Find a driver", "Suivi de ma course": "Track my ride",
   "Véhicule : ": "Vehicle: ", "Référence : ": "Reference: ",
   "Dernières mises à jour": "Latest updates",
@@ -113,6 +117,11 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"signup" | "login">("signup");
   const [destLat, setDestLat] = useState("");
   const [destLng, setDestLng] = useState("");
+  const [destQuery, setDestQuery] = useState("");
+  const [selectedDestination, setSelectedDestination] = useState("");
+  const [pickupAddress, setPickupAddress] = useState("");
+  const [pickupCoords, setPickupCoords] = useState<{latitude:number;longitude:number} | null>(null);
+  const [searchingDestination, setSearchingDestination] = useState(false);
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
@@ -227,14 +236,55 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  useEffect(() => {
+    if (!session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    (async () => {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== "granted") return;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (!active) return;
+        setPickupCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        const places = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        if (!active) return;
+        const place = places[0];
+        setPickupAddress(place ? [place.name, place.street, place.city || place.subregion].filter(Boolean).join(", ") : t(language, "Position actuelle"));
+      } catch { if (active) setPickupAddress(t(language, "Position actuelle introuvable.")); }
+    })();
+    return () => { active = false; };
+  }, [session, accountRole]);
+
+  async function searchDestination() {
+    const query = destQuery.trim();
+    if (!query) { Alert.alert(t(language, "Destination invalide"), t(language, "Saisissez un quartier, une rue ou un établissement.")); return; }
+    setSearchingDestination(true);
+    try {
+      const results = await Location.geocodeAsync(query);
+      if (!results.length) throw new Error(t(language, "Aucun résultat pour cette adresse. Essayez un nom de quartier ou de lieu plus précis."));
+      const match = results[0];
+      setDestLat(String(match.latitude));
+      setDestLng(String(match.longitude));
+      setSelectedDestination(query);
+    } catch (e) {
+      Alert.alert(t(language, "Destination invalide"), e instanceof Error ? e.message : t(language, "La recherche de destination a échoué."));
+    } finally { setSearchingDestination(false); }
+  }
+
+  async function openGoogleMaps() {
+    if (!destLat || !destLng) { Alert.alert(t(language, "Destination invalide"), t(language, "Choisissez une destination avant de commander.")); return; }
+    const url = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(destLat + "," + destLng);
+    try { await Linking.openURL(url); } catch { Alert.alert("Google Maps", t(language, "La carte ne peut pas être ouverte sur cet appareil.")); }
+  }
+
   async function requestRide() {
     if (rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status))) {
       Alert.alert(t(language, "Course déjà en cours"), t(language, "Attendez la fin ou la clôture de votre course actuelle avant d’en commander une autre."));
       return;
     }
     const lat = Number(destLat), lng = Number(destLng);
-    if (!destLat.trim() || !destLng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      Alert.alert(t(language, "Destination invalide"), t(language, "Saisissez une latitude et une longitude valides."));
+    if (!selectedDestination || !destLat.trim() || !destLng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      Alert.alert(t(language, "Destination invalide"), t(language, "Choisissez une destination avant de commander."));
       return;
     }
     setBusy(true);
@@ -242,6 +292,7 @@ export default function App() {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== "granted") throw new Error(t(language, "Autorisez la localisation pour définir votre point de départ."));
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setPickupCoords({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
       const result = await dispatch("request_ride", {
         vehicleCategory: category,
         pickup: { latitude: pos.coords.latitude, longitude: pos.coords.longitude },
@@ -378,10 +429,18 @@ export default function App() {
               <Action label={t(language, "Voiture")} onPress={() => setCategory("car")} secondary={category !== "car"} />
               <Action label={t(language, "Tuk Tuk")} onPress={() => setCategory("tuk_tuk")} secondary={category !== "tuk_tuk"} />
             </View>
-            <Text style={styles.label}>{t(language, "Destination — coordonnées GPS")}</Text>
-            <TextInput style={styles.input} placeholder={t(language, "Latitude (ex. 13.4549)")} value={destLat} onChangeText={setDestLat} keyboardType="decimal-pad" />
-            <TextInput style={styles.input} placeholder={t(language, "Longitude (ex. -16.5790)")} value={destLng} onChangeText={setDestLng} keyboardType="decimal-pad" />
-            <Text style={styles.hint}>{t(language, "Votre position actuelle définit automatiquement le départ.")}</Text>
+            <Text style={styles.label}>{t(language, "Prise en charge")}</Text>
+            <View style={styles.locationBox}>
+              <Text style={styles.locationTitle}>{pickupAddress || t(language, "Votre position est en cours de localisation…")}</Text>
+              <Text style={styles.hint}>{pickupCoords ? pickupCoords.latitude.toFixed(5) + ", " + pickupCoords.longitude.toFixed(5) : t(language, "Votre position est en cours de localisation…")}</Text>
+            </View>
+            <Text style={styles.label}>{t(language, "Destination")}</Text>
+            <TextInput style={styles.input} placeholder={t(language, "Saisissez un quartier, une rue ou un établissement.")} value={destQuery} onChangeText={value => { setDestQuery(value); setSelectedDestination(""); setDestLat(""); setDestLng(""); }} editable={!searchingDestination && !busy} returnKeyType="search" onSubmitEditing={searchDestination} />
+            <View style={styles.row}>
+              <Action label={searchingDestination ? "…" : t(language, "Rechercher cette destination")} onPress={searchDestination} disabled={busy || searchingDestination} />
+              <Action label={t(language, "Carte")} onPress={openGoogleMaps} disabled={!selectedDestination || busy} secondary />
+            </View>
+            {selectedDestination ? <Text style={styles.status}>{t(language, "Destination sélectionnée : ")}{selectedDestination}</Text> : null}
             <Action label={t(language, "Trouver un chauffeur")} onPress={requestRide} disabled={busy} />
             {message ? <Text style={styles.status}>{t(language, message)}</Text> : null}
           </View>
@@ -460,6 +519,8 @@ const styles = StyleSheet.create({
   panel: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0", shadowColor: "#101828", shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   section: { fontSize: 18, fontWeight: "800", color: "#101828", marginBottom: 14 },
   input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 13, marginBottom: 10, color: "#101828", backgroundColor: "#FFFFFF" },
+  locationBox: { backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#EAECF0", borderRadius: 12, padding: 13, marginBottom: 12 },
+  locationTitle: { color: "#101828", fontSize: 15, fontWeight: "700" },
   label: { fontWeight: "700", color: "#344054", marginBottom: 8, marginTop: 4 },
   row: { flexDirection: "row", gap: 8, marginBottom: 8 },
   button: { backgroundColor: "#F5A623", borderRadius: 11, padding: 14, alignItems: "center", marginTop: 8, flex: 1 },
