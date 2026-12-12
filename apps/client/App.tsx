@@ -132,6 +132,21 @@ const ENGLISH: Record<string, string> = {
   "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app.",
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
+  "Améliorer les cartes": "Improve maps",
+  "Aidez-nous à améliorer les lieux et les adresses affichés dans YOUGO.": "Help us improve the places and addresses shown in YOUGO.",
+  "Type de signalement": "Report type",
+  "Adresse incorrecte": "Incorrect address",
+  "Lieu manquant": "Missing place",
+  "Erreur de localisation": "Location error",
+  "Nom du lieu ou de l’établissement": "Place or business name",
+  "Adresse ou quartier concerné": "Affected address or area",
+  "Décrivez le problème (facultatif)": "Describe the issue (optional)",
+  "Saisissez au moins une adresse, un quartier ou un nom de lieu.": "Enter at least an address, neighborhood or place name.",
+  "Préparer le signalement": "Prepare report",
+  "Signalement préparé": "Report prepared",
+  "Le message est prêt à être partagé. Choisissez vous-même un destinataire et envoyez-le. Il n’est pas transmis automatiquement à YOUGO.": "The message is ready to share. Choose a recipient and send it yourself. It is not automatically sent to YOUGO.",
+  "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.": "Reports help improve maps. They do not immediately change an address or guarantee a correction.",
+  "Impossible de préparer le signalement.": "Could not prepare the report.",
   "Réductions": "Discounts",
   "Candidature conducteur": "Driver application",
   "Rejoindre les conducteurs YOUGO": "Join YOUGO drivers",
@@ -264,6 +279,11 @@ export default function App() {
   const [supportRideId, setSupportRideId] = useState("");
   const [supportIssueType, setSupportIssueType] = useState("Problème avec le chauffeur");
   const [supportDescription, setSupportDescription] = useState("");
+  const [mapIssueType, setMapIssueType] = useState<"Adresse incorrecte" | "Lieu manquant" | "Erreur de localisation">("Adresse incorrecte");
+  const [mapPlaceName, setMapPlaceName] = useState("");
+  const [mapAddress, setMapAddress] = useState("");
+  const [mapIssueDescription, setMapIssueDescription] = useState("");
+  const [mapReportBusy, setMapReportBusy] = useState(false);
   const [supportSending, setSupportSending] = useState(false);
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
@@ -932,6 +952,45 @@ export default function App() {
                     <Text style={styles.hint}>{t(language, "Les réductions seront appliquées uniquement après validation des règles commerciales par YOUGO.")}</Text>
                     <Text style={styles.hint}>{t(language, "La vérification et le calcul de toute remise doivent être effectués par le service YOUGO. Cette fonction n’est pas encore activée.")}</Text>
                     <Text style={styles.hint}>{t(language, "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.")}</Text>
+                  </View>
+                ) : null}
+                {menuSection === "Améliorer les cartes" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Aidez-nous à améliorer les lieux et les adresses affichés dans YOUGO.")}</Text>
+                    <Text style={styles.label}>{t(language, "Type de signalement")}</Text>
+                    {(["Adresse incorrecte", "Lieu manquant", "Erreur de localisation"] as const).map(issue => (
+                      <Action key={issue} label={(mapIssueType === issue ? "✓ " : "") + t(language, issue)} onPress={() => setMapIssueType(issue)} secondary={mapIssueType !== issue} />
+                    ))}
+                    <Text style={styles.label}>{t(language, "Nom du lieu ou de l’établissement")}</Text>
+                    <TextInput style={styles.input} value={mapPlaceName} onChangeText={setMapPlaceName} placeholder={t(language, "Nom du lieu ou de l’établissement")} editable={!mapReportBusy} />
+                    <Text style={styles.label}>{t(language, "Adresse ou quartier concerné")}</Text>
+                    <TextInput style={styles.input} value={mapAddress} onChangeText={setMapAddress} placeholder={t(language, "Adresse ou quartier concerné")} editable={!mapReportBusy} />
+                    <Text style={styles.label}>{t(language, "Décrivez le problème (facultatif)")}</Text>
+                    <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} value={mapIssueDescription} onChangeText={setMapIssueDescription} multiline numberOfLines={4} editable={!mapReportBusy} />
+                    <Action label={mapReportBusy ? "…" : t(language, "Préparer le signalement")} disabled={mapReportBusy} onPress={async () => {
+                      if (!mapPlaceName.trim() && !mapAddress.trim()) {
+                        Alert.alert(t(language, "Améliorer les cartes"), t(language, "Saisissez au moins une adresse, un quartier ou un nom de lieu."));
+                        return;
+                      }
+                      setMapReportBusy(true);
+                      try {
+                        const message = [
+                          "YOUGO — " + t(language, "Améliorer les cartes"),
+                          t(language, "Type de signalement") + ": " + t(language, mapIssueType),
+                          t(language, "Nom du lieu ou de l’établissement") + ": " + (mapPlaceName.trim() || "—"),
+                          t(language, "Adresse ou quartier concerné") + ": " + (mapAddress.trim() || "—"),
+                          t(language, "Description") + ": " + (mapIssueDescription.trim() || "—"),
+                          t(language, "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.")
+                        ].join("\\n");
+                        await Share.share({ message });
+                        Alert.alert(t(language, "Signalement préparé"), t(language, "Le message est prêt à être partagé. Choisissez vous-même un destinataire et envoyez-le. Il n’est pas transmis automatiquement à YOUGO."));
+                      } catch {
+                        Alert.alert(t(language, "Améliorer les cartes"), t(language, "Impossible de préparer le signalement."));
+                      } finally {
+                        setMapReportBusy(false);
+                      }
+                    }} />
+                    <Text style={styles.hint}>{t(language, "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.")}</Text>
                   </View>
                 ) : null}
                 {menuSection === "Devenir conducteur" ? (
