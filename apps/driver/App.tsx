@@ -457,9 +457,9 @@ export default function App() {
           <View style={styles.panel}>
             <Text style={styles.section}>Assistance conducteur</Text>
             <Text style={styles.hint}>Signalez un problème et échangez directement avec l'équipe YOUGO. Vos demandes restent privées à votre compte chauffeur.</Text>
-            <View style={styles.row}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
               {["Application", "Course", "Document", "Compte", "Sécurité", "Autre"].map(item =>
-                <TouchableOpacity key={item} onPress={() => setSupportCategory(item)} style={[styles.button, styles.secondary, supportCategory === item && { borderWidth: 2 }]}>
+                <TouchableOpacity key={item} onPress={() => setSupportCategory(item)} style={[styles.button, styles.secondary, { flex: 0, minWidth: "30%" }, supportCategory === item && { borderWidth: 2 }]}>
                   <Text style={styles.secondaryText}>{item}</Text>
                 </TouchableOpacity>
               )}
