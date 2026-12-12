@@ -8,6 +8,11 @@
     "splash": { "backgroundColor": "#FFFFFF" },
     "plugins": [["expo-location", { "locationWhenInUsePermission": "Yougo utilise votre position pour vous proposer des courses à proximité." }]],
     "ios": { "supportsTablet": true },
-    "android": { "package": "gm.yougo.driver", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] }
+    "android": { "package": "gm.yougo.driver", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] },
+    "extra": {
+      "eas": {
+        "projectId": "9880383f-0d7c-42fe-867f-c95835ee72a4"
+      }
+    }
   }
 }
