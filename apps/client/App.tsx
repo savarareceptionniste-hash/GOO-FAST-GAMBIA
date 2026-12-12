@@ -18,6 +18,19 @@ type AccountRole = "admin" | "passenger" | "driver";
 const ENGLISH: Record<string, string> = {
   "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
   "Votre trajet commence ici": "Your ride starts here",
+  "Informations personnelles": "Personal information",
+  "Modifier mes informations": "Edit my information",
+  "Téléphone": "Phone",
+  "Adresse": "Address",
+  "Date de naissance (AAAA-MM-JJ)": "Date of birth (YYYY-MM-DD)",
+  "Enregistrer mon profil": "Save my profile",
+  "Chargement du profil…": "Loading profile…",
+  "Profil mis à jour.": "Profile updated.",
+  "Vérifiez le format de la date (AAAA-MM-JJ).": "Check the date format (YYYY-MM-DD).",
+  "Saisissez un nom complet.": "Enter your full name.",
+  "Aucune modification à enregistrer.": "No changes to save.",
+  "Seules vos informations personnelles autorisées peuvent être modifiées ici.": "Only your permitted personal information can be changed here.",
+  "Profil": "Profile",
   "Préférences de notifications": "Notification preferences",
   "Mises à jour de mes courses": "Ride updates",
   "Offres et réductions": "Offers and discounts",
@@ -370,6 +383,13 @@ export default function App() {
   const [rideTracking, setRideTracking] = useState<RideTracking | null>(null);
   const [historyRides, setHistoryRides] = useState<Ride[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
+  const [profileDateOfBirth, setProfileDateOfBirth] = useState("");
+  const [profileOriginal, setProfileOriginal] = useState({ full_name: "", phone: "", address: "", date_of_birth: "" });
   const [receiptBusyRideId, setReceiptBusyRideId] = useState<string | null>(null);
   const [expandedHistoryRideId, setExpandedHistoryRideId] = useState<string | null>(null);
   const [historySearch, setHistorySearch] = useState("");
@@ -470,6 +490,61 @@ export default function App() {
       .finally(() => { if (active) setRoleLoading(false); });
     return () => { active = false; };
   }, [session]);
+
+  useEffect(() => {
+    if (menuSection !== "Mon profil" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    setProfileLoading(true);
+    supabase.from("profiles").select("full_name,phone,address,date_of_birth").eq("id", session.user.id).single()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) { Alert.alert(t(language, "Profil"), error.message); return; }
+        const values = { full_name: data.full_name ?? "", phone: data.phone ?? "", address: data.address ?? "", date_of_birth: data.date_of_birth ?? "" };
+        setProfileOriginal(values);
+        setProfileName(values.full_name);
+        setProfilePhone(values.phone);
+        setProfileAddress(values.address);
+        setProfileDateOfBirth(values.date_of_birth);
+      }).finally(() => { if (active) setProfileLoading(false); });
+    return () => { active = false; };
+  }, [menuSection, session, accountRole, language]);
+
+  async function saveProfile() {
+    if (!session || profileSaving) return;
+    const full_name = profileName.trim();
+    const phone = profilePhone.trim();
+    const address = profileAddress.trim();
+    const date_of_birth = profileDateOfBirth.trim();
+    if (!full_name) { Alert.alert(t(language, "Profil"), t(language, "Saisissez un nom complet.")); return; }
+    if (date_of_birth && !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)) {
+      Alert.alert(t(language, "Profil"), t(language, "Vérifiez le format de la date (AAAA-MM-JJ).")); return;
+    }
+    if (date_of_birth) {
+      const parsed = new Date(date_of_birth + "T00:00:00Z");
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date_of_birth || parsed > new Date()) {
+        Alert.alert(t(language, "Profil"), t(language, "Vérifiez le format de la date (AAAA-MM-JJ).")); return;
+      }
+    }
+    const next = { full_name, phone, address, date_of_birth };
+    if (Object.keys(next).every(key => next[key as keyof typeof next] === profileOriginal[key as keyof typeof profileOriginal])) {
+      Alert.alert(t(language, "Profil"), t(language, "Aucune modification à enregistrer.")); return;
+    }
+    setProfileSaving(true);
+    try {
+      const { data, error } = await supabase.from("profiles").update(next)
+        .eq("id", session.user.id).select("full_name,phone,address,date_of_birth").single();
+      if (error) throw error;
+      const saved = { full_name: data.full_name ?? "", phone: data.phone ?? "", address: data.address ?? "", date_of_birth: data.date_of_birth ?? "" };
+      setProfileOriginal(saved);
+      setProfileName(saved.full_name);
+      setProfilePhone(saved.phone);
+      setProfileAddress(saved.address);
+      setProfileDateOfBirth(saved.date_of_birth);
+      Alert.alert(t(language, "Profil"), t(language, "Profil mis à jour."));
+    } catch (error) {
+      Alert.alert(t(language, "Profil"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer cette préférence."));
+    } finally { setProfileSaving(false); }
+  }
 
   useEffect(() => {
     if (menuSection !== "Historique" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
@@ -1283,6 +1358,22 @@ export default function App() {
                         </View>
                       </View>
                     ))}
+                  </View>
+                ) : null}
+                {menuSection === "Mon profil" ? (
+                  <View>
+                    <Text style={styles.hint}>{t(language, "Seules vos informations personnelles autorisées peuvent être modifiées ici.")}</Text>
+                    {profileLoading ? <ActivityIndicator style={{ marginVertical: 18 }} color="#F5A623" /> : null}
+                    <Text style={styles.label}>{t(language, "Nom complet")}</Text>
+                    <TextInput style={styles.input} value={profileName} onChangeText={setProfileName} placeholder={t(language, "Nom complet")} autoCapitalize="words" editable={!profileLoading && !profileSaving} />
+                    <Text style={styles.label}>{t(language, "Téléphone")}</Text>
+                    <TextInput style={styles.input} value={profilePhone} onChangeText={setProfilePhone} placeholder="+220XXXXXXXX" keyboardType="phone-pad" editable={!profileLoading && !profileSaving} />
+                    <Text style={styles.label}>{t(language, "Adresse")}</Text>
+                    <TextInput style={styles.input} value={profileAddress} onChangeText={setProfileAddress} placeholder={t(language, "Adresse")} editable={!profileLoading && !profileSaving} />
+                    <Text style={styles.label}>{t(language, "Date de naissance (AAAA-MM-JJ)")}</Text>
+                    <TextInput style={styles.input} value={profileDateOfBirth} onChangeText={setProfileDateOfBirth} placeholder="YYYY-MM-DD" editable={!profileLoading && !profileSaving} />
+                    <Text style={styles.hint}>{t(language, "Enregistré sur votre compte YOUGO.")}</Text>
+                    <Action label={profileSaving ? t(language, "Enregistrement…") : t(language, "Enregistrer mon profil")} onPress={saveProfile} disabled={profileLoading || profileSaving} />
                   </View>
                 ) : null}
                 {menuSection === "Historique" ? (
