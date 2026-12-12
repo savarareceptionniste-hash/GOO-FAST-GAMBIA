@@ -201,7 +201,6 @@ export default function App() {
         Alert.alert("Format non accepté", "Choisissez un fichier PDF, JPG ou PNG.");
         return;
       }
-      const extension = asset.name.includes(".") ? asset.name.split(".").pop()!.toLowerCase() : (mimeType === "application/pdf" ? "pdf" : mimeType === "image/png" ? "png" : "jpg");
       const safeName = asset.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
       uploadedPath = session.user.id + "/" + driver.id + "/" + Date.now() + "_" + safeName;
       const blob = await (await fetch(asset.uri)).blob();
