@@ -405,7 +405,7 @@ function App() {
             </div>
           </>}
         </section>}
-      </section>
+      </section>}
       {tab === "rides" && <section className="panel data-panel">
         <div className="panel-heading"><div><h2>Gestion des courses</h2><p>Consultez les 100 dernières courses, leur chronologie et la dernière position GPS connue du chauffeur.</p></div></div>
         <label className="ride-search">Rechercher une course<input value={rideSearch} onChange={event => setRideSearch(event.target.value)} placeholder="Référence, statut, client…" /></label>
@@ -463,7 +463,7 @@ function App() {
             <p className="footnote">Les fichiers eux-mêmes ne sont pas ouverts dans cette vue ; seul leur état administratif et leurs métadonnées sont affichés.</p>
           </>}
         </section>}
-      </section>
+      </section>}
       {tab === "vehicles" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des véhicules</h2><p>Vérifiez la catégorie et l'immatriculation avant approbation.</p></div></div>
         {data.vehicles.length === 0 ? <p>Aucun véhicule enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Catégorie</th><th>Marque / modèle</th><th>Immatriculation</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
           {data.vehicles.map((vehicle) => <tr key={vehicle.id}><td>{vehicle.driver_profiles?.profiles?.full_name || vehicle.driver_profiles?.user_id.slice(0, 8) || "—"}</td><td>{vehicle.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}</td><td>{vehicle.registration_number}</td><td><Status value={vehicle.approval_status} /></td><td><ApprovalActions entityId={vehicle.id} status={vehicle.approval_status} busy={actionId === vehicle.id} onChange={(s) => void changeApproval("vehicle", vehicle.id, s, "ce véhicule")} /></td></tr>)}
