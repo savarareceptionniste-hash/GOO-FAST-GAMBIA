@@ -246,13 +246,6 @@ export default function App() {
     return () => pulse.stop();
   }, [activeRide?.status, searchPulse]);
 
-  function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
-    const rad = (value: number) => value * Math.PI / 180;
-    const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
-    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
