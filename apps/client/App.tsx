@@ -132,6 +132,25 @@ const ENGLISH: Record<string, string> = {
   "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app.",
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
+  "Compte entreprise": "Business account",
+  "Présentez votre entreprise pour demander un compte professionnel YOUGO.": "Introduce your business to request a YOUGO business account.",
+  "Informations sur l’entreprise": "Business information",
+  "Nom de l’entreprise": "Business name",
+  "Secteur d’activité": "Business activity",
+  "Nom du responsable": "Contact person",
+  "E-mail professionnel (facultatif)": "Business email (optional)",
+  "Téléphone de contact": "Contact phone",
+  "Ville / zone d’activité": "City / operating area",
+  "Nombre de véhicules (facultatif)": "Number of vehicles (optional)",
+  "Besoins de l’entreprise (facultatif)": "Business needs (optional)",
+  "Décrivez vos besoins : déplacements du personnel, courses régulières, transport de clients…": "Describe your needs: staff travel, regular rides, customer transport…",
+  "Veuillez renseigner le nom de l’entreprise, le responsable, le téléphone et la ville.": "Please enter the business name, contact person, phone and city.",
+  "Préparer la demande professionnelle": "Prepare business request",
+  "Préparation de la demande…": "Preparing request…",
+  "Demande préparée": "Request prepared",
+  "Votre demande est prête à être partagée. Choisissez vous-même un destinataire et envoyez-la. Elle n’est pas encore transmise ni enregistrée par YOUGO.": "Your request is ready to share. Choose a recipient and send it yourself. It has not yet been sent to or registered by YOUGO.",
+  "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.": "A request does not automatically create a business account. Account opening, commercial terms and any billing require separate YOUGO review and agreement.",
+  "Impossible de préparer la demande.": "Could not prepare the request.",
   "Améliorer les cartes": "Improve maps",
   "Aidez-nous à améliorer les lieux et les adresses affichés dans YOUGO.": "Help us improve the places and addresses shown in YOUGO.",
   "Type de signalement": "Report type",
@@ -284,6 +303,15 @@ export default function App() {
   const [mapAddress, setMapAddress] = useState("");
   const [mapIssueDescription, setMapIssueDescription] = useState("");
   const [mapReportBusy, setMapReportBusy] = useState(false);
+  const [businessName, setBusinessName] = useState("");
+  const [businessActivity, setBusinessActivity] = useState("");
+  const [businessContactName, setBusinessContactName] = useState("");
+  const [businessEmail, setBusinessEmail] = useState("");
+  const [businessPhone, setBusinessPhone] = useState("");
+  const [businessCity, setBusinessCity] = useState("");
+  const [businessFleetSize, setBusinessFleetSize] = useState("");
+  const [businessNeeds, setBusinessNeeds] = useState("");
+  const [businessRequestBusy, setBusinessRequestBusy] = useState(false);
   const [supportSending, setSupportSending] = useState(false);
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
@@ -1063,6 +1091,48 @@ export default function App() {
                     </View>
                     <Text style={styles.hint}>{t(language, "Aucun paiement n’est débité ou enregistré dans l’application pour le moment.")}</Text>
                     <Text style={styles.hint}>{t(language, "Le choix du mode de paiement dans l’application sera disponible après la configuration du service de paiement.")}</Text>
+                  </View>
+                ) : null}
+                {menuSection === "Compte entreprise" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Présentez votre entreprise pour demander un compte professionnel YOUGO.")}</Text>
+                    <Text style={styles.label}>{t(language, "Informations sur l’entreprise")}</Text>
+                    <TextInput style={styles.input} value={businessName} onChangeText={setBusinessName} placeholder={t(language, "Nom de l’entreprise")} editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessActivity} onChangeText={setBusinessActivity} placeholder={t(language, "Secteur d’activité")} editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessContactName} onChangeText={setBusinessContactName} placeholder={t(language, "Nom du responsable")} editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessEmail} onChangeText={setBusinessEmail} placeholder={t(language, "E-mail professionnel (facultatif)")} keyboardType="email-address" autoCapitalize="none" editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessPhone} onChangeText={setBusinessPhone} placeholder={t(language, "Téléphone de contact")} keyboardType="phone-pad" editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessCity} onChangeText={setBusinessCity} placeholder={t(language, "Ville / zone d’activité")} editable={!businessRequestBusy} />
+                    <TextInput style={styles.input} value={businessFleetSize} onChangeText={setBusinessFleetSize} placeholder={t(language, "Nombre de véhicules (facultatif)")} keyboardType="number-pad" editable={!businessRequestBusy} />
+                    <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} value={businessNeeds} onChangeText={setBusinessNeeds} placeholder={t(language, "Décrivez vos besoins : déplacements du personnel, courses régulières, transport de clients…")} multiline numberOfLines={4} editable={!businessRequestBusy} />
+                    <Action label={businessRequestBusy ? "…" : t(language, "Préparer la demande professionnelle")} disabled={businessRequestBusy} onPress={async () => {
+                      if (!businessName.trim() || !businessContactName.trim() || !businessPhone.trim() || !businessCity.trim()) {
+                        Alert.alert(t(language, "Compte entreprise"), t(language, "Veuillez renseigner le nom de l’entreprise, le responsable, le téléphone et la ville."));
+                        return;
+                      }
+                      setBusinessRequestBusy(true);
+                      try {
+                        const message = [
+                          "YOUGO — " + t(language, "Demande de compte entreprise"),
+                          t(language, "Nom de l’entreprise") + ": " + businessName.trim(),
+                          t(language, "Secteur d’activité") + ": " + (businessActivity.trim() || "—"),
+                          t(language, "Nom du responsable") + ": " + businessContactName.trim(),
+                          t(language, "E-mail professionnel (facultatif)") + ": " + (businessEmail.trim() || "—"),
+                          t(language, "Téléphone de contact") + ": " + businessPhone.trim(),
+                          t(language, "Ville / zone d’activité") + ": " + businessCity.trim(),
+                          t(language, "Nombre de véhicules (facultatif)") + ": " + (businessFleetSize.trim() || "—"),
+                          t(language, "Besoins de l’entreprise (facultatif)") + ": " + (businessNeeds.trim() || "—"),
+                          t(language, "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.")
+                        ].join("\n");
+                        await Share.share({ message });
+                        Alert.alert(t(language, "Demande préparée"), t(language, "Votre demande est prête à être partagée. Choisissez vous-même un destinataire et envoyez-la. Elle n’est pas encore transmise ni enregistrée par YOUGO."));
+                      } catch {
+                        Alert.alert(t(language, "Compte entreprise"), t(language, "Impossible de préparer la demande."));
+                      } finally {
+                        setBusinessRequestBusy(false);
+                      }
+                    }} />
+                    <Text style={styles.hint}>{t(language, "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.")}</Text>
                   </View>
                 ) : null}
                 {menuSection === "Sécurité" ? (
