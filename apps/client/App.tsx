@@ -59,6 +59,7 @@ const ENGLISH: Record<string, string> = {
   "Reçu de course": "Ride receipt", "Informations du chauffeur": "Driver information", "Chauffeur non renseigné": "Driver not recorded",
   "Véhicule": "Vehicle", "Immatriculation": "Registration", "Événements de la course": "Ride events", "Aucun événement enregistré.": "No events recorded.",
   "Heure de fin": "Completion time", "Cette course n’a pas de tarif enregistré.": "No fare is recorded for this ride.",
+  "Statut": "Status", "Référence : ": "Reference: ", "Immatriculation": "Registration number",
   "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.": "Estimate only — this receipt is not proof of payment.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
   "Demande enregistrée, mais aucun chauffeur admissible n’est disponible pour le moment.": "Request saved, but no eligible driver is available right now.",
@@ -484,10 +485,6 @@ export default function App() {
                         <Action label={expandedHistoryRideId === ride.id ? t(language, "Masquer les détails") : t(language, "Voir les détails")} onPress={() => toggleHistoryRide(ride)} secondary />
                         {expandedHistoryRideId === ride.id ? (
                           <View style={styles.historyDetails}>
-                            <Text style={styles.label}>{t(language, "Point de prise en charge")}</Text>
-                            <Text style={styles.hint}>{historyAddresses[ride.id]?.pickup ?? t(language, "Chargement de votre historique…")}</Text>
-                            <Text style={styles.label}>{t(language, "Destination")}</Text>
-                            <Text style={styles.hint}>{historyAddresses[ride.id]?.destination ?? t(language, "Chargement de votre historique…")}</Text>
                             <View style={styles.receiptDivider} />
                             <Text style={styles.receiptTitle}>{t(language, "Reçu de course")}</Text>
                             <Text style={styles.label}>{t(language, "Référence : ")}{ride.id}</Text>
