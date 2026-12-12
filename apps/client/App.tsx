@@ -1835,7 +1835,7 @@ export default function App() {
                         <Text style={styles.hint}>{new Date(event.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
                       </View>
                     ))}
-                  <Text style={styles.hint}>{t(language, "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.")}</Text>
+                  <Text style={styles.hint}>{t(language, "La position GPS du chauffeur est affichée lorsqu’elle est disponible ; la carte intégrée n’est pas encore activée.")}</Text>
                 </View>
               ))}
             </View>
