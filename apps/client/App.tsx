@@ -207,17 +207,17 @@ export default function App() {
   async function saveProfile() {
     if (!session) return;
     if (!profileFullName.trim()) { Alert.alert(t(language, "Mon profil"), t(language, "Saisissez votre nom complet.")); return; }
-    if (profileDob.trim() && !/^\\d{4}-\\d{2}-\\d{2}$/.test(profileDob.trim())) {
+    if (profileDob.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(profileDob.trim())) {
       Alert.alert(t(language, "Date de naissance"), "Utilisez le format AAAA-MM-JJ (ex. 1995-06-15)."); return;
     }
     setProfileSaving(true);
     try {
-      const { error } = await supabase.from("profiles").update({
+      const { data, error } = await supabase.from("profiles").update({
         full_name: profileFullName.trim(), phone: profilePhone.trim() || null,
-        date_of_birth: profileDob.trim() || null, address: profileAddress.trim() || null,
-        updated_at: new Date().toISOString()
-      }).eq("id", session.user.id);
+        date_of_birth: profileDob.trim() || null, address: profileAddress.trim() || null
+      }).eq("id", session.user.id).select("id").maybeSingle();
       if (error) throw error;
+      if (!data) throw new Error(t(language, "Impossible d’enregistrer le profil."));
       setMessage(t(language, "Profil actualisé."));
       Alert.alert(t(language, "Mon profil"), t(language, "Profil actualisé."));
       setShowProfile(false);
