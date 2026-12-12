@@ -427,12 +427,12 @@ function App() {
         {data.audit.length === 0 ? <p>Aucune décision enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Administrateur (UUID)</th><th>Objet</th><th>Identifiant</th><th>Ancien statut</th><th>Nouveau statut</th><th>Motif</th></tr></thead><tbody>
           {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : "Véhicule"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
         </tbody></table></div>}
+      </section>}
       {tab === "zones" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Zones de service YOUGO</h2><p>Consultation des zones configurées et de leur état d’activation.</p></div></div>
         {data.zones.length === 0 ? <p>Aucune zone configurée.</p> : <div className="table-wrap"><table><thead><tr><th>Nom de la zone</th><th>État</th><th>Créée le</th><th>Identifiant</th></tr></thead><tbody>
           {data.zones.map(zone => <tr key={String(zone.id)}><td>{String(zone.name || "—")}</td><td><Status value={zone.is_active ? "approved" : "suspended"} /></td><td>{formatDate(String(zone.created_at))}</td><td className="mono">{String(zone.id)}</td></tr>)}
         </tbody></table></div>}
         <p className="footnote">La modification ou l’activation des zones n’est pas encore disponible dans cette interface ; aucune configuration n’a été modifiée.</p>
-      </section>}
       </section>}
       <section className="grid secondary-panels">
         <DataPanel title="Incidents récents" rows={data.incidents} fields={["category", "status", "created_at"]} />
