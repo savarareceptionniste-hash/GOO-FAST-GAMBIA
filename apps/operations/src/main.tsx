@@ -11,6 +11,15 @@ type DriverRow = {
   id: string; user_id: string; approval_status: string; availability: string; created_at: string;
   profiles: { full_name: string | null; phone: string | null } | null;
 };
+type DriverDocumentRow = { id: string; entity_type: string; entity_id: string; document_type: string; mime_type: string | null; review_status: string; reviewed_at: string | null; created_at: string };
+type DriverDetailVehicle = { id: string; category: string; make: string | null; model: string | null; registration_number: string; approval_status: string };
+type DriverDetail = {
+  driver: { id: string; user_id: string; approval_status: string; availability: string; licence_number: string | null; service_area: string | null; application_submitted_at: string | null; created_at: string };
+  profile: { full_name: string | null; phone: string | null; address: string | null; date_of_birth: string | null } | null;
+  vehicles: DriverDetailVehicle[];
+  documents: DriverDocumentRow[];
+  location: DriverLocationRow | null;
+};
 type ClientRow = { id: string; full_name: string | null; phone: string | null; created_at: string };
 type ClientRideRow = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string };
 type ClientTicketRow = { id: string; category: string; status: string; created_at: string; description: string };
@@ -60,6 +69,10 @@ function App() {
   const [selectedClientId, setSelectedClientId] = useState("");
   const [clientDetail, setClientDetail] = useState<ClientDetail | null>(null);
   const [clientDetailLoading, setClientDetailLoading] = useState(false);
+  const [selectedDriverId, setSelectedDriverId] = useState("");
+  const [driverDetail, setDriverDetail] = useState<DriverDetail | null>(null);
+  const [driverDetailLoading, setDriverDetailLoading] = useState(false);
+  const [documentActionId, setDocumentActionId] = useState("");
   const [rideSearch, setRideSearch] = useState("");
   const [selectedRideId, setSelectedRideId] = useState("");
   const [rideEvents, setRideEvents] = useState<RideEventRow[]>([]);
@@ -127,6 +140,70 @@ function App() {
   }, [session]);
 
   useEffect(() => { if (session) void loadDashboard(); }, [session, loadDashboard]);
+
+  useEffect(() => {
+    if (!supabase || !session || !selectedDriverId) {
+      setDriverDetail(null);
+      setDriverDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setDriverDetailLoading(true);
+    const loadDriverDetail = async () => {
+      const { data: driver, error: driverError } = await supabase.from("driver_profiles")
+        .select("id,user_id,approval_status,availability,licence_number,service_area,application_submitted_at,created_at")
+        .eq("id", selectedDriverId).maybeSingle();
+      if (driverError) throw driverError;
+      if (!driver) throw new Error("Dossier conducteur introuvable.");
+      const [profile, vehicles, documents, location] = await Promise.all([
+        supabase.from("profiles").select("full_name,phone,address,date_of_birth").eq("id", driver.user_id).maybeSingle(),
+        supabase.from("vehicles").select("id,category,make,model,registration_number,approval_status").eq("driver_profile_id", selectedDriverId).order("created_at", { ascending: false }),
+        supabase.from("driver_documents").select("id,entity_type,entity_id,document_type,mime_type,review_status,reviewed_at,created_at").eq("driver_profile_id", selectedDriverId).order("created_at", { ascending: false }),
+        supabase.from("driver_locations").select("latitude,longitude,accuracy_meters,recorded_at").eq("driver_profile_id", selectedDriverId).order("recorded_at", { ascending: false }).limit(1).maybeSingle()
+      ]);
+      const firstError = profile.error || vehicles.error || documents.error || location.error;
+      if (firstError) throw firstError;
+      if (!active) return;
+      setDriverDetail({
+        driver: driver as DriverDetail["driver"],
+        profile: profile.data as DriverDetail["profile"],
+        vehicles: (vehicles.data ?? []) as DriverDetailVehicle[],
+        documents: (documents.data ?? []) as DriverDocumentRow[],
+        location: location.data as DriverLocationRow | null
+      });
+    };
+    loadDriverDetail().catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "Impossible de charger le dossier conducteur.");
+    }).finally(() => {
+      if (active) setDriverDetailLoading(false);
+    });
+    return () => { active = false; };
+  }, [session, selectedDriverId]);
+
+  async function reviewDriverDocument(documentId: string, nextStatus: "approved" | "rejected", label: string) {
+    if (!supabase || !driverDetail || documentActionId) return;
+    const action = nextStatus === "approved" ? "approuver" : "rejeter";
+    if (!window.confirm(`Confirmer : ${action} le document « ${label} » ? Cette décision sera inscrite au journal d'audit.`)) return;
+    const reason = window.prompt("Motif (facultatif) :") ?? "";
+    setDocumentActionId(documentId); setError(""); setNotice("");
+    try {
+      const { error } = await supabase.rpc("admin_set_document_review", {
+        p_document_id: documentId, p_new_status: nextStatus, p_reason: reason
+      });
+      if (error) throw error;
+      const { data: documents, error: readError } = await supabase.from("driver_documents")
+        .select("id,entity_type,entity_id,document_type,mime_type,review_status,reviewed_at,created_at")
+        .eq("driver_profile_id", driverDetail.driver.id).order("created_at", { ascending: false });
+      if (readError) throw readError;
+      setDriverDetail(current => current ? { ...current, documents: (documents ?? []) as DriverDocumentRow[] } : current);
+      setNotice(`Document « ${label} » : statut « ${nextStatus} » enregistré dans le journal d'audit.`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "La décision sur le document n'a pas pu être enregistrée.");
+    } finally {
+      setDocumentActionId("");
+    }
+  }
   const selectedRide = data?.rides.find(ride => ride.id === selectedRideId) ?? null;
   useEffect(() => {
     if (!supabase || !session || !selectedRideId || !selectedRide) {
@@ -306,11 +383,39 @@ function App() {
           {rideDetailLoading ? <p>Chargement…</p> : rideEvents.length === 0 ? <p>Aucun événement enregistré.</p> : <div className="ride-events">{rideEvents.map(event => <article key={event.id}><strong>{event.event_type}</strong><small>{formatDate(event.created_at)}</small>{event.event_data && Object.keys(event.event_data).length > 0 ? <pre>{JSON.stringify(event.event_data, null, 2)}</pre> : null}</article>)}</div>}
         </section>}
       </section>}
-      {tab === "drivers" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des chauffeurs</h2><p>Examinez chaque demande avant de prendre une décision.</p></div></div>
-        {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Actions</th></tr></thead><tbody>
-          {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
+      {tab === "drivers" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des chauffeurs</h2><p>Examinez chaque demande, consultez le dossier et vérifiez les documents.</p></div></div>
+        {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Dossier</th><th>Actions</th></tr></thead><tbody>
+          {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><button className="small secondary" onClick={() => setSelectedDriverId(selectedDriverId === driver.id ? "" : driver.id)}>{selectedDriverId === driver.id ? "Fermer" : "Voir le dossier"}</button></td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
         </tbody></table></div>}
-      </section>}
+        {selectedDriverId && <section className="client-detail">
+          <div className="panel-heading"><div><h2>Dossier conducteur</h2><p className="mono">{selectedDriverId}</p></div><button className="secondary" onClick={() => setSelectedDriverId("")}>Fermer le dossier</button></div>
+          {driverDetailLoading ? <p>Chargement du dossier…</p> : !driverDetail ? <p>Le dossier conducteur n’est pas disponible.</p> : <>
+            <div className="client-facts">
+              <div><span>Nom complet</span><strong>{driverDetail.profile?.full_name || "—"}</strong></div>
+              <div><span>Téléphone</span><strong>{driverDetail.profile?.phone || "—"}</strong></div>
+              <div><span>Adresse</span><strong>{driverDetail.profile?.address || "—"}</strong></div>
+              <div><span>Permis (numéro)</span><strong>{driverDetail.driver.licence_number || "Non renseigné"}</strong></div>
+              <div><span>Zone de service</span><strong>{driverDetail.driver.service_area || "Non renseignée"}</strong></div>
+              <div><span>Candidature reçue</span><strong>{driverDetail.driver.application_submitted_at ? formatDate(driverDetail.driver.application_submitted_at) : formatDate(driverDetail.driver.created_at)}</strong></div>
+              <div><span>Disponibilité</span><strong>{driverDetail.driver.availability}</strong></div>
+              <div><span>Dernière position GPS</span><strong>{driverDetail.location ? `${driverDetail.location.latitude.toFixed(5)}, ${driverDetail.location.longitude.toFixed(5)}` : "Non disponible"}</strong></div>
+            </div>
+            <h3>Véhicules du conducteur</h3>
+            {driverDetail.vehicles.length === 0 ? <p>Aucun véhicule enregistré.</p> : <div className="table-wrap"><table><thead><tr><th>Catégorie</th><th>Marque / modèle</th><th>Immatriculation</th><th>Statut</th></tr></thead><tbody>
+              {driverDetail.vehicles.map(vehicle => <tr key={vehicle.id}><td>{vehicle.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}</td><td>{vehicle.registration_number}</td><td><Status value={vehicle.approval_status} /></td></tr>)}
+            </tbody></table></div>}
+            <h3>Documents à vérifier ({driverDetail.documents.length})</h3>
+            {driverDetail.documents.length === 0 ? <p>Aucun document transmis.</p> : <div className="table-wrap"><table><thead><tr><th>Type</th><th>Format</th><th>Soumis le</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
+              {driverDetail.documents.map(document => <tr key={document.id}><td>{document.document_type} · {document.entity_type}</td><td>{document.mime_type || "—"}</td><td>{formatDate(document.created_at)}</td><td><Status value={document.review_status} /></td><td><div className="actions">
+                {document.review_status !== "approved" && <button className="small" disabled={!!documentActionId} onClick={() => void reviewDriverDocument(document.id, "approved", document.document_type)}>Approuver</button>}
+                {document.review_status !== "rejected" && <button className="small danger" disabled={!!documentActionId} onClick={() => void reviewDriverDocument(document.id, "rejected", document.document_type)}>Rejeter</button>}
+                {documentActionId === document.id && <span className="muted">Enregistrement…</span>}
+              </div></td></tr>)}
+            </tbody></table></div>}
+            <p className="footnote">Les fichiers eux-mêmes ne sont pas ouverts dans cette vue ; seul leur état administratif et leurs métadonnées sont affichés.</p>
+          </>}
+        </section>}
+      </section>
       {tab === "vehicles" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des véhicules</h2><p>Vérifiez la catégorie et l'immatriculation avant approbation.</p></div></div>
         {data.vehicles.length === 0 ? <p>Aucun véhicule enregistré pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Catégorie</th><th>Marque / modèle</th><th>Immatriculation</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
           {data.vehicles.map((vehicle) => <tr key={vehicle.id}><td>{vehicle.driver_profiles?.profiles?.full_name || vehicle.driver_profiles?.user_id.slice(0, 8) || "—"}</td><td>{vehicle.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}</td><td>{vehicle.registration_number}</td><td><Status value={vehicle.approval_status} /></td><td><ApprovalActions entityId={vehicle.id} status={vehicle.approval_status} busy={actionId === vehicle.id} onChange={(s) => void changeApproval("vehicle", vehicle.id, s, "ce véhicule")} /></td></tr>)}
