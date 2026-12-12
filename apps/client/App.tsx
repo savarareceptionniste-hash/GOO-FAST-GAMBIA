@@ -32,6 +32,10 @@ const ENGLISH: Record<string, string> = {
   "Ouvrir dans Google Maps": "Open in Google Maps", "Carte": "Map", "Saisissez un quartier, une rue ou un établissement.": "Enter a neighborhood, street, or place.",
   "La recherche de destination a échoué.": "Destination search failed.",
   "Trouver un chauffeur": "Find a driver", "Suivi de ma course": "Track my ride",
+  "Recherche d’un chauffeur": "Finding a driver", "YOUGO recherche un chauffeur près de vous.": "YOUGO is looking for a driver near you.",
+  "Votre demande est envoyée au chauffeur disponible le plus proche.": "Your request is sent to the nearest eligible driver.",
+  "En attente de la réponse du chauffeur…": "Waiting for the driver to respond…",
+  "Recherche en cours": "Searching", "Demande envoyée": "Request sent",
   "Véhicule : ": "Vehicle: ", "Référence : ": "Reference: ",
   "Dernières mises à jour": "Latest updates",
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
@@ -127,6 +131,8 @@ export default function App() {
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const searchPulse = useRef(new Animated.Value(0.94)).current;
+  const activeRide = rides.find(ride => ACTIVE_RIDE_STATUSES.includes(ride.status));
 
   useEffect(() => {
     const pulse = Animated.loop(Animated.sequence([
@@ -200,6 +206,20 @@ export default function App() {
     const timer = setInterval(() => { void load(); }, 6000);
     return () => { active = false; clearInterval(timer); };
   }, [session, accountRole]);
+
+  useEffect(() => {
+    if (!activeRide || !["searching", "offered"].includes(activeRide.status)) {
+      searchPulse.stopAnimation();
+      searchPulse.setValue(0.94);
+      return;
+    }
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(searchPulse, { toValue: 1.06, duration: 850, useNativeDriver: true }),
+      Animated.timing(searchPulse, { toValue: 0.94, duration: 850, useNativeDriver: true })
+    ]));
+    pulse.start();
+    return () => pulse.stop();
+  }, [activeRide?.status, searchPulse]);
 
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
@@ -444,6 +464,20 @@ export default function App() {
             <Action label={t(language, "Trouver un chauffeur")} onPress={requestRide} disabled={busy} />
             {message ? <Text style={styles.status}>{t(language, message)}</Text> : null}
           </View>
+          {activeRide && ["searching", "offered"].includes(activeRide.status) ? (
+            <View style={styles.searchPanel}>
+              <Animated.View style={[styles.searchOrb, { transform: [{ scale: searchPulse }] }]}>
+                <Text style={styles.searchCar}>{activeRide.vehicle_category === "tuk_tuk" ? "🛺" : "🚗"}</Text>
+              </Animated.View>
+              <Text style={styles.searchTitle}>{t(language, activeRide.status === "offered" ? "Demande envoyée" : "Recherche d’un chauffeur")}</Text>
+              <Text style={styles.searchDescription}>{t(language, activeRide.status === "offered" ? "En attente de la réponse du chauffeur…" : "YOUGO recherche un chauffeur près de vous.")}</Text>
+              <View style={styles.searchTrack}>
+                <ActivityIndicator color="#F5A623" size="small" />
+                <Text style={styles.searchTrackText}>{t(language, activeRide.status === "offered" ? "Votre demande est envoyée au chauffeur disponible le plus proche." : "Recherche en cours")}</Text>
+              </View>
+              <Text style={styles.searchReference}>{t(language, "Référence : ")}{activeRide.id.slice(0, 8)}</Text>
+            </View>
+          ) : null}
           {rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)) ? (
             <View style={styles.panel}>
               <Text style={styles.section}>{t(language, "Suivi de ma course")}</Text>
@@ -517,6 +551,14 @@ const styles = StyleSheet.create({
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
   panel: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0", shadowColor: "#101828", shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  searchPanel: { backgroundColor: "#FFFFFF", borderRadius: 22, padding: 22, marginBottom: 16, alignItems: "center", borderWidth: 1, borderColor: "#F5A623", shadowColor: "#101828", shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  searchOrb: { width: 104, height: 104, borderRadius: 52, backgroundColor: "#FFF4DD", borderWidth: 1, borderColor: "#F5A623", alignItems: "center", justifyContent: "center", marginBottom: 16 },
+  searchCar: { fontSize: 43 },
+  searchTitle: { color: "#101828", fontSize: 20, fontWeight: "900", textAlign: "center" },
+  searchDescription: { color: "#667085", fontSize: 14, lineHeight: 21, textAlign: "center", marginTop: 8 },
+  searchTrack: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, backgroundColor: "#F8FAFC", borderRadius: 12, padding: 12, marginTop: 18, width: "100%" },
+  searchTrackText: { color: "#344054", fontSize: 12, lineHeight: 18, flex: 1 },
+  searchReference: { color: "#98A2B3", fontSize: 11, marginTop: 14 },
   section: { fontSize: 18, fontWeight: "800", color: "#101828", marginBottom: 14 },
   input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 13, marginBottom: 10, color: "#101828", backgroundColor: "#FFFFFF" },
   locationBox: { backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#EAECF0", borderRadius: 12, padding: 13, marginBottom: 12 },
