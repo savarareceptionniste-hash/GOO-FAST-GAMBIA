@@ -289,6 +289,7 @@ const ENGLISH: Record<string, string> = {
   "Modes de paiement": "Payment methods",
   "Paiement en espèces": "Cash payment",
   "Disponible": "Available",
+  "À confirmer avec le chauffeur": "To be confirmed with the driver",
   "Le paiement en espèces est le mode actuellement prévu pour régler votre course.": "Cash is the payment method currently planned for your ride.",
   "Confirmez le montant et les modalités directement avec votre chauffeur avant le départ.": "Confirm the amount and payment arrangements directly with your driver before departure.",
   "Paiements électroniques": "Electronic payments",
@@ -1483,7 +1484,7 @@ export default function App() {
                     <View style={styles.historyDetails}>
                       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                         <Text style={styles.rideStatus}>💵 {t(language, "Paiement en espèces")}</Text>
-                        <Text style={{ color: "#027A48", fontWeight: "800", fontSize: 12 }}>✓ {t(language, "Disponible")}</Text>
+                        <Text style={{ color: "#B54708", fontWeight: "800", fontSize: 12 }}>{t(language, "À confirmer avec le chauffeur")}</Text>
                       </View>
                       <Text style={styles.hint}>{t(language, "Le paiement en espèces est le mode actuellement prévu pour régler votre course.")}</Text>
                       <Text style={styles.hint}>{t(language, "Confirmez le montant et les modalités directement avec votre chauffeur avant le départ.")}</Text>
