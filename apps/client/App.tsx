@@ -1682,29 +1682,43 @@ export default function App() {
         ) : showSettings ? (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Paramètres")}</Text>
-            <Text style={styles.label}>{t(language, "Langue de l’application")}</Text>
-            <Text style={styles.hint}>{t(language, "Choisissez la langue de YOUGO Client.")}</Text>
-            <Action label={language === "en" ? "✓ English" : "English"} onPress={() => changeLanguage("en")} secondary={language !== "en"} />
-            <Action label={language === "fr" ? "✓ Français" : "Français"} onPress={() => changeLanguage("fr")} secondary={language !== "fr"} />
-            <Text style={styles.label}>{t(language, "Préférences de notifications")}</Text>
-            <Text style={styles.hint}>{t(language, "Ces choix sont enregistrés sur cet appareil. Les notifications push ne sont pas encore activées dans YOUGO.")}</Text>
-            <Action label={(notifyRideUpdates ? "✓ " : "") + t(language, "Mises à jour de mes courses")} onPress={() => changeRideNotifications(!notifyRideUpdates)} secondary={!notifyRideUpdates} />
-            <Action label={(notifyOffers ? "✓ " : "") + t(language, "Offres et réductions")} onPress={() => changeOfferNotifications(!notifyOffers)} secondary={!notifyOffers} />
-            <Text style={styles.label}>{t(language, "Préférences de confidentialité")}</Text>
-            <Text style={styles.hint}>{t(language, "Vos données de compte et de trajet sont utilisées pour fournir le service. Consultez la rubrique Informations pour le détail.")}</Text>
-            <Text style={styles.hint}>{t(language, "Aucun partage public automatique de votre trajet n’est activé. Vous choisissez vous-même quand partager un trajet.")}</Text>
-            <Action label={t(language, "Informations")} onPress={() => { setShowSettings(false); setMenuSection("Informations"); setShowMenu(true); }} secondary />
-            <Text style={styles.label}>{t(language, "Préférences du compte")}</Text>
-            <Text style={styles.hint}>{t(language, "Véhicule préféré")} · {t(language, "Utiliser ce véhicule par défaut lors d’une nouvelle demande.")}</Text>
-            <Action label={(preferredVehicle === "car" ? "✓ " : "") + t(language, "Voiture")} onPress={() => changePreferredVehicle("car")} secondary={preferredVehicle !== "car"} />
-            <Action label={(preferredVehicle === "tuk_tuk" ? "✓ " : "") + t(language, "Tuk Tuk")} onPress={() => changePreferredVehicle("tuk_tuk")} secondary={preferredVehicle !== "tuk_tuk"} />
-            <Text style={styles.hint}>{t(language, "Enregistré sur cet appareil")}</Text>
-            <Text style={styles.hint}>{t(language, "Les paramètres sensibles du compte, du mot de passe et de sécurité ne peuvent pas être modifiés ici.")}</Text>
-            <Text style={styles.label}>{t(language, "Compte")}</Text>
-            <Text style={styles.hint}>{session?.user.email || t(language, "Non connecté")}</Text>
-            <Text style={styles.label}>{t(language, "À propos")}</Text>
-            <Text style={styles.hint}>YOUGO Client · Goo Fast Gambia · 1.0.0</Text>
-            {session ? <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary /> : null}
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsGroupTitle}>{t(language, "Langue de l’application")}</Text>
+              <Text style={styles.hint}>{t(language, "Choisissez la langue de YOUGO Client.")}</Text>
+              <View style={styles.settingsChoices}>
+                <View style={styles.settingsChoice}><Action label={language === "en" ? "✓ English" : "English"} onPress={() => changeLanguage("en")} secondary={language !== "en"} /></View>
+                <View style={styles.settingsChoice}><Action label={language === "fr" ? "✓ Français" : "Français"} onPress={() => changeLanguage("fr")} secondary={language !== "fr"} /></View>
+              </View>
+            </View>
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsGroupTitle}>{t(language, "Préférences de notifications")}</Text>
+              <Text style={styles.hint}>{t(language, "Ces choix sont enregistrés sur cet appareil. Les notifications push ne sont pas encore activées dans YOUGO.")}</Text>
+              <Action label={(notifyRideUpdates ? "✓ " : "") + t(language, "Mises à jour de mes courses")} onPress={() => changeRideNotifications(!notifyRideUpdates)} secondary={!notifyRideUpdates} />
+              <Action label={(notifyOffers ? "✓ " : "") + t(language, "Offres et réductions")} onPress={() => changeOfferNotifications(!notifyOffers)} secondary={!notifyOffers} />
+            </View>
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsGroupTitle}>{t(language, "Préférences de confidentialité")}</Text>
+              <Text style={styles.hint}>{t(language, "Vos données de compte et de trajet sont utilisées pour fournir le service. Consultez la rubrique Informations pour le détail.")}</Text>
+              <Text style={styles.hint}>{t(language, "Aucun partage public automatique de votre trajet n’est activé. Vous choisissez vous-même quand partager un trajet.")}</Text>
+              <Action label={t(language, "Informations")} onPress={() => { setShowSettings(false); setMenuSection("Informations"); setShowMenu(true); }} secondary />
+            </View>
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsGroupTitle}>{t(language, "Préférences du compte")}</Text>
+              <Text style={styles.hint}>{t(language, "Véhicule préféré")} · {t(language, "Utiliser ce véhicule par défaut lors d’une nouvelle demande.")}</Text>
+              <View style={styles.settingsChoices}>
+                <View style={styles.settingsChoice}><Action label={(preferredVehicle === "car" ? "✓ " : "") + t(language, "Voiture")} onPress={() => changePreferredVehicle("car")} secondary={preferredVehicle !== "car"} /></View>
+                <View style={styles.settingsChoice}><Action label={(preferredVehicle === "tuk_tuk" ? "✓ " : "") + t(language, "Tuk Tuk")} onPress={() => changePreferredVehicle("tuk_tuk")} secondary={preferredVehicle !== "tuk_tuk"} /></View>
+              </View>
+              <Text style={styles.hint}>{t(language, "Enregistré sur cet appareil")}</Text>
+              <Text style={styles.hint}>{t(language, "Les paramètres sensibles du compte, du mot de passe et de sécurité ne peuvent pas être modifiés ici.")}</Text>
+            </View>
+            <View style={styles.settingsGroup}>
+              <Text style={styles.settingsGroupTitle}>{t(language, "Compte")}</Text>
+              <Text style={styles.hint}>{session?.user.email || t(language, "Non connecté")}</Text>
+              <Text style={styles.settingsGroupTitle}>{t(language, "À propos")}</Text>
+              <Text style={styles.hint}>YOUGO Client · Goo Fast Gambia · 1.0.0</Text>
+              {session ? <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary /> : null}
+            </View>
             <Action label={t(language, "Retour à l’accueil")} onPress={() => setShowSettings(false)} />
           </View>
         ) : !session ? (
@@ -1851,6 +1865,10 @@ const styles = StyleSheet.create({
   introFooter: { color: "#101828", fontSize: 20, fontWeight: "800" },
   screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
   settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 },
+  settingsGroup: { backgroundColor: "#FCFCFD", borderWidth: 1, borderColor: "#EAECF0", borderRadius: 14, padding: 14, marginBottom: 12 },
+  settingsGroupTitle: { color: "#101828", fontSize: 15, fontWeight: "800", marginBottom: 6 },
+  settingsChoices: { flexDirection: "row", gap: 8 },
+  settingsChoice: { flex: 1 },
   menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#F2F4F7" },
   menuCloseButton: { flexGrow: 0, flexShrink: 0, backgroundColor: "#FFF7E8", borderWidth: 1, borderColor: "#F5A623", borderRadius: 20, paddingVertical: 9, paddingHorizontal: 14, marginLeft: 10 },
   menuCloseText: { color: "#8A5100", fontSize: 13, fontWeight: "800" },
