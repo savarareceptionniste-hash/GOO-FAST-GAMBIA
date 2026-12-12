@@ -51,6 +51,7 @@ const ENGLISH: Record<string, string> = {
   "La langue ne peut pas être enregistrée sur cet appareil.": "The language could not be saved on this device.",
   "Espace administrateur": "Administrator area", "Profil ADMIN": "ADMIN PROFILE",
   "Utiliser YOUGO comme client": "Use YOUGO as a customer", "Mode client": "Customer mode", "Retour à l’espace administrateur": "Back to administrator area",
+  "Mode client prêt. Vous pouvez commander une course.": "Customer mode is ready. You can request a ride.",
   "Tu es connecté avec un compte administrateur YOUGO.": "You are signed in with a YOUGO administrator account.",
   "Rôle du compte": "Account role", "ADMINISTRATEUR": "ADMINISTRATOR",
   "Ouvrir YOUGO Operations": "Open YOUGO Operations",
@@ -115,7 +116,7 @@ export default function App() {
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("Connectez-vous pour commander un trajet.");
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
     AsyncStorage.getItem("yougo.client.language").then(saved => {
@@ -352,7 +353,7 @@ export default function App() {
             <Text style={styles.label}>{t(language, "Rôle du compte")}</Text>
             <Text style={styles.rideStatus}>{t(language, "ADMINISTRATEUR")}</Text>
             <Action label={t(language, "Ouvrir YOUGO Operations")} onPress={openOperations} />
-            <Action label={t(language, "Utiliser YOUGO comme client")} onPress={() => setAdminClientMode(true)} />
+            <Action label={t(language, "Utiliser YOUGO comme client")} onPress={() => { setAdminClientMode(true); setMessage(t(language, "Mode client prêt. Vous pouvez commander une course.")); }} />
             <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
           </View>
         ) : accountRole === "passenger" || (accountRole === "admin" && adminClientMode) ? <>
@@ -360,7 +361,7 @@ export default function App() {
             <View style={styles.panel}>
               <Text style={styles.section}>{t(language, "Mode client")}</Text>
               <Text style={styles.hint}>{t(language, "Tu utilises YOUGO comme un client avec ton compte administrateur.")}</Text>
-              <Action label={t(language, "Retour à l’espace administrateur")} onPress={() => setAdminClientMode(false)} secondary />
+              <Action label={t(language, "Retour à l’espace administrateur")} onPress={() => { setAdminClientMode(false); setMessage(""); }} secondary />
             </View>
           ) : null}
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
@@ -376,7 +377,7 @@ export default function App() {
             <TextInput style={styles.input} placeholder={t(language, "Longitude (ex. -16.5790)")} value={destLng} onChangeText={setDestLng} keyboardType="decimal-pad" />
             <Text style={styles.hint}>{t(language, "Votre position actuelle définit automatiquement le départ.")}</Text>
             <Action label={t(language, "Trouver un chauffeur")} onPress={requestRide} disabled={busy} />
-            <Text style={styles.status}>{message}</Text>
+            {message ? <Text style={styles.status}>{t(language, message)}</Text> : null}
           </View>
           {rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)) ? (
             <View style={styles.panel}>
