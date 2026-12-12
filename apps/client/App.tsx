@@ -230,12 +230,12 @@ const ENGLISH: Record<string, string> = {
   "Besoins de l’entreprise (facultatif)": "Business needs (optional)",
   "Décrivez vos besoins : déplacements du personnel, courses régulières, transport de clients…": "Describe your needs: staff travel, regular rides, customer transport…",
   "Veuillez renseigner le nom de l’entreprise, le responsable, le téléphone et la ville.": "Please enter the business name, contact person, phone and city.",
-  "Préparer la demande professionnelle": "Prepare business request",
-  "Préparation de la demande…": "Preparing request…",
-  "Demande préparée": "Request prepared",
-  "Votre demande est prête à être partagée. Choisissez vous-même un destinataire et envoyez-la. Elle n’est pas encore transmise ni enregistrée par YOUGO.": "Your request is ready to share. Choose a recipient and send it yourself. It has not yet been sent to or registered by YOUGO.",
+  "Envoyer la demande professionnelle": "Send business request",
+  "Envoi de la demande…": "Sending request…",
+  "Demande envoyée à l’équipe YOUGO.": "Request sent to the YOUGO team.",
+
   "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.": "A request does not automatically create a business account. Account opening, commercial terms and any billing require separate YOUGO review and agreement.",
-  "Impossible de préparer la demande.": "Could not prepare the request.",
+  "Impossible d’enregistrer la demande.": "Could not save the request.",
   "Améliorer les cartes": "Improve maps",
   "Envoyer le signalement": "Send report",
   "Aidez-nous à améliorer les lieux et les adresses affichés dans YOUGO.": "Help us improve the places and addresses shown in YOUGO.",
@@ -281,12 +281,12 @@ const ENGLISH: Record<string, string> = {
   "Candidature pour devenir conducteur": "Application to become a driver",
   "Candidature conducteur YOUGO": "YOUGO driver application",
   "Veuillez remplir votre nom, votre téléphone et votre ville.": "Please enter your name, phone number and city.",
-  "Préparer ma candidature": "Prepare my application",
-  "Préparation de la candidature…": "Preparing application…",
-  "Candidature préparée": "Application prepared",
-  "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO.": "Your application has been prepared. You must choose a recipient and send it yourself. It has not been registered with YOUGO.",
-  "Impossible de préparer la candidature sur cet appareil.": "Could not prepare the application on this device.",
-  "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.": "The button prepares a message to share. Choose the recipient and send it yourself: no application is automatically sent to YOUGO.",
+  "Envoyer ma candidature": "Submit my application",
+  "Envoi de la candidature…": "Submitting application…",
+
+
+  "Impossible d’enregistrer la candidature.": "Could not save the application.",
+  "La candidature est enregistrée dans l’assistance YOUGO. Son envoi ne vaut pas inscription ni approbation : l’équipe doit vérifier le dossier.": "Your application is saved in YOUGO Support. Submission does not mean registration or approval: the team must review it.",
   "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.": "Sending an application does not mean registration or approval. Each application must be reviewed by the YOUGO team before any driver account is activated.",
   "Modes de paiement": "Payment methods",
   "Paiement en espèces": "Cash payment",
@@ -1470,7 +1470,7 @@ export default function App() {
                     ))}
                     <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} multiline maxLength={800} placeholder={t(language, "Décrivez brièvement votre expérience de conduite (facultatif)")} value={driverExperience} onChangeText={setDriverExperience} editable={!driverApplicationBusy} />
                     <Action label={driverApplicationBusy ? t(language, "Envoi de la candidature…") : t(language, "Envoyer ma candidature")} onPress={submitDriverApplication} disabled={driverApplicationBusy || !driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()} />
-                    <Text style={styles.hint}>{t(language, "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.")}</Text>
+                    <Text style={styles.hint}>{t(language, "La candidature est enregistrée dans l’assistance YOUGO. Son envoi ne vaut pas inscription ni approbation : l’équipe doit vérifier le dossier.")}</Text>
                     <Text style={styles.hint}>{t(language, "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.")}</Text>
                   </View>
                 ) : null}
@@ -1517,7 +1517,7 @@ export default function App() {
                     <TextInput style={styles.input} value={businessCity} onChangeText={setBusinessCity} placeholder={t(language, "Ville / zone d’activité")} editable={!businessRequestBusy} />
                     <TextInput style={styles.input} value={businessFleetSize} onChangeText={setBusinessFleetSize} placeholder={t(language, "Nombre de véhicules (facultatif)")} keyboardType="number-pad" editable={!businessRequestBusy} />
                     <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} value={businessNeeds} onChangeText={setBusinessNeeds} placeholder={t(language, "Décrivez vos besoins : déplacements du personnel, courses régulières, transport de clients…")} multiline numberOfLines={4} editable={!businessRequestBusy} />
-                    <Action label={businessRequestBusy ? "…" : t(language, "Envoyer la demande professionnelle")} disabled={businessRequestBusy} onPress={async () => {
+                    <Action label={businessRequestBusy ? "…" : t(language, "Envoyer la demande professionnelle")} disabled={businessRequestBusy || !businessName.trim() || !businessContactName.trim() || !businessPhone.trim() || !businessCity.trim()} onPress={async () => {
                       if (!businessName.trim() || !businessContactName.trim() || !businessPhone.trim() || !businessCity.trim()) {
                         Alert.alert(t(language, "Compte entreprise"), t(language, "Veuillez renseigner le nom de l’entreprise, le responsable, le téléphone et la ville."));
                         return;
