@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import * as DocumentPicker from "expo-document-picker";
+import { AppMetrics, AppMetricsRoot } from "expo-observe";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
@@ -10,7 +11,7 @@ type DriverDocument = { id: string; document_type: string; review_status: string
 type Vehicle = { id: string; category: string; approval_status: string };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
 
-export default function App() {
+function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
@@ -53,6 +54,10 @@ export default function App() {
       setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Complétez votre dossier et transmettez les justificatifs requis.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Profil chauffeur indisponible."); }
   }
+
+  useEffect(() => {
+    if (ready) AppMetrics.markInteractive();
+  }, [ready]);
 
   useEffect(() => {
     if (session) void refreshDriver();
@@ -292,6 +297,8 @@ export default function App() {
     </SafeAreaView>
   );
 }
+
+export default AppMetricsRoot.wrap(App);
 
 function straightLineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   const rad = (value: number) => value * Math.PI / 180;
