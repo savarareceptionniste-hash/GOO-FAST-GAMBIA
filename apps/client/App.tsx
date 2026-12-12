@@ -133,6 +133,39 @@ const ENGLISH: Record<string, string> = {
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
   "Réductions": "Discounts",
+  "Candidature conducteur": "Driver application",
+  "Rejoindre les conducteurs YOUGO": "Join YOUGO drivers",
+  "Présentez votre profil et les informations de votre véhicule pour manifester votre intérêt à rejoindre le réseau YOUGO.": "Share your profile and vehicle details to express interest in joining the YOUGO network.",
+  "Conditions indicatives à vérifier": "Indicative requirements to be verified",
+  "Être majeur et autorisé à exercer une activité de transport dans votre zone.": "Be an adult and legally allowed to provide transport services in your area.",
+  "Disposer d’un permis de conduire valide et adapté au véhicule utilisé.": "Have a valid driving licence suitable for the vehicle used.",
+  "Présenter une pièce d’identité et les documents du véhicule en cours de validité.": "Provide valid identity and vehicle documents.",
+  "Utiliser un véhicule en bon état et conforme aux exigences applicables.": "Use a vehicle in good condition that meets applicable requirements.",
+  "Posséder un téléphone compatible et pouvoir suivre les consignes de sécurité YOUGO.": "Have a compatible phone and be able to follow YOUGO safety instructions.",
+  "Cette liste est indicative. Les critères officiels et les documents exigés seront confirmés par YOUGO avant toute inscription.": "This list is indicative. YOUGO will confirm official criteria and required documents before registration.",
+  "Formulaire de candidature": "Application form",
+  "Téléphone": "Phone",
+  "Ville": "City",
+  "Informations sur le véhicule": "Vehicle information",
+  "Marque, modèle et immatriculation (facultatif)": "Make, model and registration (optional)",
+  "Avez-vous un permis de conduire valide ?": "Do you have a valid driving licence?",
+  "Oui": "Yes",
+  "Non": "No",
+  "En cours / à confirmer": "Pending / to be confirmed",
+  "Expérience de conduite": "Driving experience",
+  "Décrivez brièvement votre expérience de conduite (facultatif)": "Briefly describe your driving experience (optional)",
+  "Non renseigné": "Not provided",
+  "Non renseignée": "Not provided",
+  "Candidature pour devenir conducteur": "Application to become a driver",
+  "Candidature conducteur YOUGO": "YOUGO driver application",
+  "Veuillez remplir votre nom, votre téléphone et votre ville.": "Please enter your name, phone number and city.",
+  "Préparer ma candidature": "Prepare my application",
+  "Préparation de la candidature…": "Preparing application…",
+  "Candidature préparée": "Application prepared",
+  "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO.": "Your application has been prepared. You must choose a recipient and send it yourself. It has not been registered with YOUGO.",
+  "Impossible de préparer la candidature sur cet appareil.": "Could not prepare the application on this device.",
+  "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.": "The button prepares a message to share. Choose the recipient and send it yourself: no application is automatically sent to YOUGO.",
+  "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.": "Sending an application does not mean registration or approval. Each application must be reviewed by the YOUGO team before any driver account is activated."
   "Modes de paiement": "Payment methods",
   "Paiement en espèces": "Cash payment",
   "Disponible": "Available",
@@ -233,6 +266,14 @@ export default function App() {
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
   const [promoCode, setPromoCode] = useState("");
+  const [driverApplicantName, setDriverApplicantName] = useState("");
+  const [driverApplicantPhone, setDriverApplicantPhone] = useState("");
+  const [driverApplicantCity, setDriverApplicantCity] = useState("");
+  const [driverVehicleType, setDriverVehicleType] = useState<"car" | "tuk_tuk">("car");
+  const [driverVehicleDetails, setDriverVehicleDetails] = useState("");
+  const [driverLicenseStatus, setDriverLicenseStatus] = useState<"yes" | "no" | "pending">("pending");
+  const [driverExperience, setDriverExperience] = useState("");
+  const [driverApplicationBusy, setDriverApplicationBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -361,6 +402,35 @@ export default function App() {
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, [menuSection, session, accountRole, language]);
+
+  async function shareDriverApplication() {
+    if (driverApplicationBusy) return;
+    if (!driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()) {
+      Alert.alert(t(language, "Candidature conducteur"), t(language, "Veuillez remplir votre nom, votre téléphone et votre ville."));
+      return;
+    }
+    setDriverApplicationBusy(true);
+    try {
+      const message = [
+        "YOUGO — " + t(language, "Candidature pour devenir conducteur"),
+        t(language, "Nom complet") + ": " + driverApplicantName.trim(),
+        t(language, "Téléphone") + ": " + driverApplicantPhone.trim(),
+        t(language, "Ville") + ": " + driverApplicantCity.trim(),
+        t(language, "Type de véhicule") + ": " + (driverVehicleType === "car" ? t(language, "Voiture") : t(language, "Tuk Tuk")),
+        t(language, "Informations sur le véhicule") + ": " + (driverVehicleDetails.trim() || t(language, "Non renseigné")),
+        t(language, "Permis de conduire") + ": " + t(language, driverLicenseStatus === "yes" ? "Oui" : driverLicenseStatus === "no" ? "Non" : "En cours / à confirmer"),
+        t(language, "Expérience de conduite") + ": " + (driverExperience.trim() || t(language, "Non renseignée"))
+      ].join("\\n");
+      const result = await Share.share({ title: t(language, "Candidature conducteur YOUGO"), message });
+      if (result.action === Share.sharedAction) {
+        Alert.alert(t(language, "Candidature préparée"), t(language, "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO."));
+      }
+    } catch (error) {
+      Alert.alert(t(language, "Candidature conducteur"), error instanceof Error ? error.message : t(language, "Impossible de préparer la candidature sur cet appareil."));
+    } finally {
+      setDriverApplicationBusy(false);
+    }
+  }
 
   async function shareSupportMessage(report: boolean) {
     if (supportSending) return;
@@ -860,6 +930,47 @@ export default function App() {
                     <Text style={styles.hint}>{t(language, "Les réductions seront appliquées uniquement après validation des règles commerciales par YOUGO.")}</Text>
                     <Text style={styles.hint}>{t(language, "La vérification et le calcul de toute remise doivent être effectués par le service YOUGO. Cette fonction n’est pas encore activée.")}</Text>
                     <Text style={styles.hint}>{t(language, "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.")}</Text>
+                  </View>
+                ) : null}
+                {menuSection === "Devenir conducteur" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Rejoindre les conducteurs YOUGO")}</Text>
+                    <Text style={styles.hint}>{t(language, "Présentez votre profil et les informations de votre véhicule pour manifester votre intérêt à rejoindre le réseau YOUGO.")}</Text>
+                    <View style={styles.historyDetails}>
+                      <Text style={styles.rideStatus}>{t(language, "Conditions indicatives à vérifier")}</Text>
+                      {[
+                        "Être majeur et autorisé à exercer une activité de transport dans votre zone.",
+                        "Disposer d’un permis de conduire valide et adapté au véhicule utilisé.",
+                        "Présenter une pièce d’identité et les documents du véhicule en cours de validité.",
+                        "Utiliser un véhicule en bon état et conforme aux exigences applicables.",
+                        "Posséder un téléphone compatible et pouvoir suivre les consignes de sécurité YOUGO."
+                      ].map(line => <Text key={line} style={styles.hint}>• {t(language, line)}</Text>)}
+                      <Text style={styles.hint}>{t(language, "Cette liste est indicative. Les critères officiels et les documents exigés seront confirmés par YOUGO avant toute inscription.")}</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Formulaire de candidature")}</Text>
+                    <TextInput style={styles.input} placeholder={t(language, "Nom complet")} value={driverApplicantName} onChangeText={setDriverApplicantName} editable={!driverApplicationBusy} autoCapitalize="words" />
+                    <TextInput style={styles.input} placeholder={t(language, "Téléphone")} value={driverApplicantPhone} onChangeText={setDriverApplicantPhone} editable={!driverApplicationBusy} keyboardType="phone-pad" />
+                    <TextInput style={styles.input} placeholder={t(language, "Ville")} value={driverApplicantCity} onChangeText={setDriverApplicantCity} editable={!driverApplicationBusy} />
+                    <Text style={styles.label}>{t(language, "Type de véhicule")}</Text>
+                    <View style={styles.row}>
+                      <Action label={driverVehicleType === "car" ? "✓ " + t(language, "Voiture") : t(language, "Voiture")} onPress={() => setDriverVehicleType("car")} secondary={driverVehicleType !== "car"} disabled={driverApplicationBusy} />
+                      <Action label={driverVehicleType === "tuk_tuk" ? "✓ Tuk Tuk" : "Tuk Tuk"} onPress={() => setDriverVehicleType("tuk_tuk")} secondary={driverVehicleType !== "tuk_tuk"} disabled={driverApplicationBusy} />
+                    </View>
+                    <TextInput style={styles.input} placeholder={t(language, "Marque, modèle et immatriculation (facultatif)")} value={driverVehicleDetails} onChangeText={setDriverVehicleDetails} editable={!driverApplicationBusy} />
+                    <Text style={styles.label}>{t(language, "Avez-vous un permis de conduire valide ?")}</Text>
+                    {([
+                      ["yes", "Oui"],
+                      ["no", "Non"],
+                      ["pending", "En cours / à confirmer"]
+                    ] as const).map(([value, label]) => (
+                      <TouchableOpacity key={value} onPress={() => setDriverLicenseStatus(value)} style={[styles.historyRide, { paddingVertical: 10 }, driverLicenseStatus === value && { borderColor: "#F5A623", borderWidth: 2 }]}>
+                        <Text style={styles.rideStatus}>{driverLicenseStatus === value ? "✓ " : ""}{t(language, label)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} multiline maxLength={800} placeholder={t(language, "Décrivez brièvement votre expérience de conduite (facultatif)")} value={driverExperience} onChangeText={setDriverExperience} editable={!driverApplicationBusy} />
+                    <Action label={driverApplicationBusy ? t(language, "Préparation de la candidature…") : t(language, "Préparer ma candidature")} onPress={shareDriverApplication} disabled={driverApplicationBusy || !driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()} />
+                    <Text style={styles.hint}>{t(language, "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.")}</Text>
+                    <Text style={styles.hint}>{t(language, "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.")}</Text>
                   </View>
                 ) : null}
                 {menuSection === "Modes de paiement" ? (
