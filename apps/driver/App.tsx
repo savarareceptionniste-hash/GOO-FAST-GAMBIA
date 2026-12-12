@@ -73,21 +73,31 @@ export default function App() {
   useEffect(() => {
     if (!session || !driver) return;
     let active = true;
+    let loading = false;
     const load = async () => {
-      const [v, offerResult, activeResult] = await Promise.all([
-        supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
-        dispatch("get_offers"),
-        dispatch("get_driver_active_ride"),
-      ]);
-      if (active) {
-        const pending = (offerResult.offers ?? []) as Offer[];
-        const now = Date.now();
-        for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
-          void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
+      if (loading) return;
+      loading = true;
+      try {
+        const [v, offerResult, activeResult] = await Promise.all([
+          supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
+          dispatch("get_offers"),
+          dispatch("get_driver_active_ride"),
+        ]);
+        if (v.error) throw v.error;
+        if (active) {
+          const pending = (offerResult.offers ?? []) as Offer[];
+          const now = Date.now();
+          for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
+            void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
+          }
+          setVehicles((v.data ?? []) as Vehicle[]);
+          setOffers(pending.filter(item => new Date(item.expires_at).getTime() > now));
+          setActiveRide(activeResult.ride ?? null);
         }
-        setVehicles((v.data ?? []) as Vehicle[]);
-        setOffers(pending.filter(item => new Date(item.expires_at).getTime() > now));
-        setActiveRide(activeResult.ride ?? null);
+      } catch (e) {
+        if (active) setMessage(e instanceof Error ? e.message : "Actualisation des courses impossible. Vérifiez votre connexion.");
+      } finally {
+        loading = false;
       }
     };
     void load();
@@ -107,7 +117,7 @@ export default function App() {
   }
 
   async function authenticate(signUp: boolean) {
-    if (!email.trim() || password.length < 6) { Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 6 caractères."); return; }
+    if (!email.trim() || password.length < 8) { Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 8 caractères."); return; }
     setBusy(true);
     try {
       const result = signUp ? await supabase.auth.signUp({ email: email.trim(), password }) : await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -166,7 +176,7 @@ export default function App() {
         {!session ? <View style={styles.panel}>
           <Text style={styles.section}>Connexion chauffeur</Text>
           <TextInput style={styles.input} placeholder="Adresse email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
-          <TextInput style={styles.input} placeholder="Mot de passe (6 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry />
+          <TextInput style={styles.input} placeholder="Mot de passe (8 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry />
           <Action label="Se connecter" onPress={() => authenticate(false)} disabled={busy} />
           <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
         </View> : <>
