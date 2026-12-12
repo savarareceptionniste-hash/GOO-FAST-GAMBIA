@@ -144,9 +144,11 @@ export default function App() {
   async function respond(offerId: string, accept: boolean) {
     setBusy(true);
     try {
+      const selectedOffer = offers.find(item => item.id === offerId);
       const result = await dispatch(accept ? "accept_offer" : "decline_offer", { offerId });
       setOffers(items => items.filter(item => item.id !== offerId));
       if (accept) {
+        if (selectedOffer) setActiveRide({ id: String(result.rideId), status: "assigned", vehicle_category: selectedOffer.ride.vehicle_category, pickup_lat: selectedOffer.ride.pickup_lat, pickup_lng: selectedOffer.ride.pickup_lng });
         setDriver(current => current ? { ...current, availability: "on_trip" } : current);
         setMessage("Course acceptée. Référence : " + String(result.rideId));
       } else setMessage("Offre refusée. La recherche du prochain chauffeur reprend.");
