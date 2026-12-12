@@ -270,7 +270,7 @@ const ENGLISH: Record<string, string> = {
   "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO.": "Your application has been prepared. You must choose a recipient and send it yourself. It has not been registered with YOUGO.",
   "Impossible de préparer la candidature sur cet appareil.": "Could not prepare the application on this device.",
   "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.": "The button prepares a message to share. Choose the recipient and send it yourself: no application is automatically sent to YOUGO.",
-  "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.": "Sending an application does not mean registration or approval. Each application must be reviewed by the YOUGO team before any driver account is activated."
+  "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.": "Sending an application does not mean registration or approval. Each application must be reviewed by the YOUGO team before any driver account is activated.",
   "Modes de paiement": "Payment methods",
   "Paiement en espèces": "Cash payment",
   "Disponible": "Available",
@@ -283,6 +283,8 @@ const ENGLISH: Record<string, string> = {
   "Les paiements par carte bancaire et portefeuille mobile ne sont pas encore disponibles dans YOUGO.": "Bank card and mobile wallet payments are not yet available in YOUGO.",
   "Aucun paiement n’est débité ou enregistré dans l’application pour le moment.": "No payment is charged or recorded in the app at this time.",
   "Le choix du mode de paiement dans l’application sera disponible après la configuration du service de paiement.": "Selecting a payment method in the app will be available after the payment service is configured.",
+  "Fonction non activée": "Feature not enabled",
+  "Les codes promotionnels pourront être vérifiés ici lorsque YOUGO aura configuré les offres et leurs conditions.": "Promo codes can be checked here once YOUGO has configured offers and their terms.",
   "Codes promotionnels": "Promo codes",
   "Saisissez un code promotionnel": "Enter a promo code",
   "Vérifier le code": "Check code",
@@ -1263,6 +1265,10 @@ export default function App() {
                 ) : null}
                 {menuSection === "Réductions" ? (
                   <View>
+                    <View style={styles.promoStatus}>
+                      <Text style={styles.promoStatusTitle}>{t(language, "Fonction non activée")}</Text>
+                      <Text style={styles.hint}>{t(language, "Les codes promotionnels pourront être vérifiés ici lorsque YOUGO aura configuré les offres et leurs conditions.")}</Text>
+                    </View>
                     <Text style={styles.label}>{t(language, "Codes promotionnels")}</Text>
                     <View style={styles.historyDetails}>
                       <Text style={styles.hint}>{t(language, "Saisissez un code promotionnel")}</Text>
@@ -1273,7 +1279,9 @@ export default function App() {
                         placeholder={t(language, "Saisissez un code promotionnel")}
                         autoCapitalize="characters"
                         autoCorrect={false}
+                        maxLength={32}
                         editable={true}
+                        accessibilityLabel={t(language, "Saisissez un code promotionnel")}
                       />
                       <Action label={t(language, "Vérifier le code")} onPress={() => {}} disabled />
                       <Text style={styles.hint}>{t(language, "Aucun code promotionnel n’est actuellement configuré.")}</Text>
@@ -1282,7 +1290,6 @@ export default function App() {
                     <View style={styles.historyDetails}>
                       <Text style={styles.hint}>{t(language, "Aucune offre active pour le moment.")}</Text>
                     </View>
-                    <Text style={styles.hint}>{t(language, "Les réductions seront appliquées uniquement après validation des règles commerciales par YOUGO.")}</Text>
                     <Text style={styles.hint}>{t(language, "La vérification et le calcul de toute remise doivent être effectués par le service YOUGO. Cette fonction n’est pas encore activée.")}</Text>
                     <Text style={styles.hint}>{t(language, "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.")}</Text>
                   </View>
@@ -1866,6 +1873,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
   settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 },
   settingsGroup: { backgroundColor: "#FCFCFD", borderWidth: 1, borderColor: "#EAECF0", borderRadius: 14, padding: 14, marginBottom: 12 },
+  promoStatus: { backgroundColor: "#FFF7E8", borderWidth: 1, borderColor: "#F5A623", borderRadius: 14, padding: 14, marginBottom: 16 },
+  promoStatusTitle: { color: "#8A5100", fontSize: 15, fontWeight: "800", marginBottom: 5 },
   settingsGroupTitle: { color: "#101828", fontSize: 15, fontWeight: "800", marginBottom: 6 },
   settingsChoices: { flexDirection: "row", gap: 8 },
   settingsChoice: { flex: 1 },
