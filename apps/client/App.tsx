@@ -97,7 +97,7 @@ const ENGLISH: Record<string, string> = {
   "Position actualisée": "Location updated",
   "La distance est une estimation directe, pas un itinéraire routier ni une heure d’arrivée.": "Distance is a straight-line estimate, not a road route or arrival time.",
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
-  "La position GPS du chauffeur est affichée lorsqu’elle est disponible ; la carte intégrée n’est pas encore activée.": "The status updates automatically. The driver's live location is not available in this version yet.",
+  "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The driver’s GPS position is shown when available; the in-app map is not enabled yet.",
   "Mes dernières courses": "My recent rides", "Aucune course pour le moment.": "No rides yet.",
   "Rechercher une course (référence, statut, véhicule)": "Search rides (reference, status, vehicle)",
   "Date de début (AAAA-MM-JJ)": "Start date (YYYY-MM-DD)",
