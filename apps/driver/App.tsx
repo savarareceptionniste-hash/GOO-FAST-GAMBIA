@@ -174,10 +174,10 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
-  async function uploadDriverDocument(documentType: "driver_licence" | "national_id" | "vehicle_registration" | "vehicle_insurance") {
+  async function uploadDriverDocument(documentType: "driver_licence" | "national_id" | "vehicle_registration" | "vehicle_insurance", vehicleId?: string) {
     if (!driver || !session) return;
     const isVehicleDocument = documentType === "vehicle_registration" || documentType === "vehicle_insurance";
-    const vehicle = vehicles.find(item => item.approval_status !== "rejected") ?? vehicles[0];
+    const vehicle = vehicles.find(item => item.id === vehicleId) ?? (vehicleId ? undefined : vehicles.find(item => item.approval_status !== "rejected") ?? vehicles[0]);
     if (isVehicleDocument && !vehicle) {
       Alert.alert("Document véhicule", "Enregistrez d'abord votre véhicule.");
       return;
@@ -306,8 +306,11 @@ export default function App() {
             <Text style={styles.hint}>Formats acceptés : PDF, JPG ou PNG. Taille maximale : 10 Mo par fichier.</Text>
             <Action label="Envoyer mon permis de conduire" onPress={() => uploadDriverDocument("driver_licence")} disabled={busy} />
             <Action label="Envoyer ma pièce d'identité" onPress={() => uploadDriverDocument("national_id")} disabled={busy} secondary />
-            <Action label="Envoyer la carte grise" onPress={() => uploadDriverDocument("vehicle_registration")} disabled={busy || vehicles.length === 0} secondary />
-            <Action label="Envoyer l'assurance du véhicule" onPress={() => uploadDriverDocument("vehicle_insurance")} disabled={busy || vehicles.length === 0} secondary />
+            {vehicles.length === 0 ? <Text style={styles.hint}>Enregistrez un véhicule avant d'envoyer ses documents.</Text> : vehicles.map(vehicle => <View key={vehicle.id} style={styles.offer}>
+              <Text style={styles.offerTitle}>{vehicle.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — {vehicle.approval_status}</Text>
+              <Action label="Envoyer la carte grise de ce véhicule" onPress={() => uploadDriverDocument("vehicle_registration", vehicle.id)} disabled={busy} secondary />
+              <Action label="Envoyer son assurance" onPress={() => uploadDriverDocument("vehicle_insurance", vehicle.id)} disabled={busy} secondary />
+            </View>)}
             {documents.length === 0 ? <Text style={styles.hint}>Aucun document transmis pour le moment.</Text> : documents.map(doc => <Text key={doc.id} style={styles.hint}>{({driver_licence:"Permis",national_id:"Pièce d'identité",vehicle_registration:"Carte grise",vehicle_insurance:"Assurance"} as Record<string,string>)[doc.document_type] ?? doc.document_type} — {({pending:"En attente",approved:"Approuvé",rejected:"À corriger"} as Record<string,string>)[doc.review_status] ?? doc.review_status}</Text>)}
           </View>
           {activeRide ? <View style={styles.panel}>
