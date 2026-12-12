@@ -469,7 +469,6 @@ export default function App() {
                         ) : null}
                       </View>
                     ))}
-                    <Action label={t(language, "Actualiser")} onPress={() => setMenuSection("Historique")} secondary />
                   </View>
                 ) : (
                   <View>
