@@ -154,13 +154,19 @@ export default function App() {
     setAccountRole(null);
     setRoleLoading(true);
     supabase.from("profiles").select("account_role").eq("id", session.user.id).single()
-      .then(({ data, error }) => {
-        if (!active) return;
-        const role = data?.account_role;
-        setAccountRole(!error && (role === "admin" || role === "passenger" || role === "driver") ? role : null);
-      })
-      .catch(() => { if (active) setAccountRole(null); })
-      .finally(() => { if (active) setRoleLoading(false); });
+      .then(
+        ({ data, error }) => {
+          if (!active) return;
+          const role = data?.account_role;
+          setAccountRole(!error && (role === "admin" || role === "passenger" || role === "driver") ? role : null);
+          setRoleLoading(false);
+        },
+        () => {
+          if (!active) return;
+          setAccountRole(null);
+          setRoleLoading(false);
+        }
+      );
     return () => { active = false; };
   }, [session]);
 
