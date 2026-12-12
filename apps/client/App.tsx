@@ -7,6 +7,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string };
 type RideEvent = { id: string; event_type: string; created_at: string };
+type RideConfirmation = { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null };
 type Language = "en" | "fr";
 type AccountRole = "admin" | "passenger" | "driver";
 
@@ -36,6 +37,9 @@ const ENGLISH: Record<string, string> = {
   "Votre demande est envoyée au chauffeur disponible le plus proche.": "Your request is sent to the nearest eligible driver.",
   "En attente de la réponse du chauffeur…": "Waiting for the driver to respond…",
   "Recherche en cours": "Searching", "Demande envoyée": "Request sent",
+  "Chauffeur confirmé": "Driver confirmed", "Votre chauffeur a accepté la course.": "Your driver has accepted the ride.",
+  "Chauffeur": "Driver", "Véhicule": "Vehicle", "Immatriculation": "Registration",
+  "Appeler le chauffeur": "Call driver", "Coordonnées du chauffeur indisponibles": "Driver contact details unavailable",
   "Véhicule : ": "Vehicle: ", "Référence : ": "Reference: ",
   "Dernières mises à jour": "Latest updates",
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
@@ -129,6 +133,7 @@ export default function App() {
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
+  const [rideConfirmation, setRideConfirmation] = useState<RideConfirmation | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const searchPulse = useRef(new Animated.Value(0.94)).current;
@@ -194,6 +199,12 @@ export default function App() {
         const nextRides = data as Ride[];
         setRides(nextRides);
         const currentRide = nextRides.find(ride => ACTIVE_RIDE_STATUSES.includes(ride.status));
+        if (currentRide && ["assigned", "driver_arriving", "arrived", "in_progress", "completed"].includes(currentRide.status)) {
+          try {
+            const detail = await dispatch("get_ride_confirmation", { rideId: currentRide.id });
+            if (active) setRideConfirmation(detail.confirmation ?? null);
+          } catch { if (active) setRideConfirmation(null); }
+        } else if (active) setRideConfirmation(null);
         if (currentRide) {
           const { data: events } = await supabase.from("ride_events")
             .select("id,event_type,created_at").eq("ride_id", currentRide.id)
@@ -464,6 +475,24 @@ export default function App() {
             <Action label={t(language, "Trouver un chauffeur")} onPress={requestRide} disabled={busy} />
             {message ? <Text style={styles.status}>{t(language, message)}</Text> : null}
           </View>
+          {activeRide && ["assigned", "driver_arriving", "arrived", "in_progress"].includes(activeRide.status) && rideConfirmation ? (
+            <View style={styles.confirmationPanel}>
+              <View style={styles.confirmationTop}>
+                <View style={styles.confirmationCheck}><Text style={styles.confirmationCheckText}>✓</Text></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.confirmationTitle}>{t(language, "Chauffeur confirmé")}</Text>
+                  <Text style={styles.confirmationDescription}>{t(language, "Votre chauffeur a accepté la course.")}</Text>
+                </View>
+              </View>
+              <View style={styles.confirmationDivider} />
+              <Text style={styles.confirmationLabel}>{t(language, "Chauffeur")}</Text>
+              <Text style={styles.confirmationValue}>{rideConfirmation.driverName || "YOUGO Driver"}</Text>
+              {rideConfirmation.driverPhone ? <Action label={t(language, "Appeler le chauffeur")} onPress={() => Linking.openURL("tel:" + rideConfirmation.driverPhone).catch(() => Alert.alert("YOUGO", t(language, "Coordonnées du chauffeur indisponibles")))} secondary /> : null}
+              <Text style={styles.confirmationLabel}>{t(language, "Véhicule")}</Text>
+              <Text style={styles.confirmationValue}>{[rideConfirmation.vehicleMake, rideConfirmation.vehicleModel, rideConfirmation.vehicleCategory === "tuk_tuk" ? t(language, "Tuk Tuk") : t(language, "Voiture")].filter(Boolean).join(" · ")}</Text>
+              {rideConfirmation.registrationNumber ? <Text style={styles.confirmationPlate}>{t(language, "Immatriculation")}: {rideConfirmation.registrationNumber}</Text> : null}
+            </View>
+          ) : null}
           {activeRide && ["searching", "offered"].includes(activeRide.status) ? (
             <View style={styles.searchPanel}>
               <Animated.View style={[styles.searchOrb, { transform: [{ scale: searchPulse }] }]}>
@@ -552,6 +581,16 @@ const styles = StyleSheet.create({
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
   panel: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0", shadowColor: "#101828", shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   searchPanel: { backgroundColor: "#FFFFFF", borderRadius: 22, padding: 22, marginBottom: 16, alignItems: "center", borderWidth: 1, borderColor: "#F5A623", shadowColor: "#101828", shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  confirmationPanel: { backgroundColor: "#FFFFFF", borderRadius: 22, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: "#12B76A", shadowColor: "#101828", shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  confirmationTop: { flexDirection: "row", alignItems: "center", gap: 12 },
+  confirmationCheck: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#ECFDF3", alignItems: "center", justifyContent: "center" },
+  confirmationCheckText: { color: "#039855", fontSize: 26, fontWeight: "900" },
+  confirmationTitle: { color: "#101828", fontSize: 19, fontWeight: "900" },
+  confirmationDescription: { color: "#667085", fontSize: 13, marginTop: 3 },
+  confirmationDivider: { height: 1, backgroundColor: "#EAECF0", marginVertical: 16 },
+  confirmationLabel: { color: "#667085", fontSize: 12, fontWeight: "700", marginTop: 9 },
+  confirmationValue: { color: "#101828", fontSize: 16, fontWeight: "800", marginTop: 3 },
+  confirmationPlate: { color: "#344054", fontSize: 13, fontWeight: "700", marginTop: 6 },
   searchOrb: { width: 104, height: 104, borderRadius: 52, backgroundColor: "#FFF4DD", borderWidth: 1, borderColor: "#F5A623", alignItems: "center", justifyContent: "center", marginBottom: 16 },
   searchCar: { fontSize: 43 },
   searchTitle: { color: "#101828", fontSize: 20, fontWeight: "900", textAlign: "center" },
