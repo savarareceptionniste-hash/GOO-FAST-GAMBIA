@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
@@ -100,6 +100,8 @@ export default function App() {
   const [accountRole, setAccountRole] = useState<AccountRole | null>(null);
   const [roleLoading, setRoleLoading] = useState(false);
   const [ready, setReady] = useState(false);
+  const [introCompleted, setIntroCompleted] = useState(false);
+  const logoScale = useRef(new Animated.Value(1)).current;
   const [language, setLanguage] = useState<Language>("en");
   const [showSettings, setShowSettings] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
@@ -116,6 +118,15 @@ export default function App() {
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(logoScale, { toValue: 1.07, duration: 900, useNativeDriver: true }),
+      Animated.timing(logoScale, { toValue: 1, duration: 900, useNativeDriver: true })
+    ]));
+    pulse.start();
+    return () => pulse.stop();
+  }, [logoScale]);
 
   useEffect(() => {
     AsyncStorage.getItem("yougo.client.language").then(saved => {
@@ -245,6 +256,24 @@ export default function App() {
   }
 
   if (!ready) return <SafeAreaView style={styles.screen}><ActivityIndicator size="large" color="#F5A623" /></SafeAreaView>;
+
+  if (!introCompleted) {
+    return (
+      <SafeAreaView style={styles.introScreen}>
+        <StatusBar barStyle="dark-content" />
+        <Text style={styles.introTagline}>Goo Fast Gambia</Text>
+        <View style={styles.introCenter}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Ouvrir YOUGO Client" onPress={() => setIntroCompleted(true)} activeOpacity={0.85}>
+            <Animated.View style={[styles.introLogo, { transform: [{ scale: logoScale }] }]}>
+              <Text style={styles.introLogoText}>YOUGO</Text>
+            </Animated.View>
+          </TouchableOpacity>
+          <Text style={styles.introHint}>Touchez le logo pour commencer</Text>
+        </View>
+        <Text style={styles.introFooter}>Votre trajet commence ici</Text>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -409,6 +438,13 @@ function Action({ label, onPress, disabled, secondary }: { label: string; onPres
 }
 
 const styles = StyleSheet.create({
+  introScreen: { flex: 1, backgroundColor: "#F7F8FA", alignItems: "center", justifyContent: "space-between", paddingVertical: 54, paddingHorizontal: 24 },
+  introTagline: { color: "#667085", fontSize: 17, fontWeight: "600", letterSpacing: 1 },
+  introCenter: { alignItems: "center", justifyContent: "center" },
+  introLogo: { width: 220, height: 220, borderRadius: 110, backgroundColor: "#F5A623", alignItems: "center", justifyContent: "center", shadowColor: "#101828", shadowOpacity: 0.16, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  introLogoText: { color: "#101828", fontSize: 42, fontWeight: "900", letterSpacing: 3 },
+  introHint: { color: "#667085", fontSize: 15, fontWeight: "600", marginTop: 28 },
+  introFooter: { color: "#101828", fontSize: 20, fontWeight: "800" },
   screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
   settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 },
   menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
