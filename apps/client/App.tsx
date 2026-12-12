@@ -97,7 +97,7 @@ const ENGLISH: Record<string, string> = {
   "Position actualisée": "Location updated",
   "La distance est une estimation directe, pas un itinéraire routier ni une heure d’arrivée.": "Distance is a straight-line estimate, not a road route or arrival time.",
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
-  "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The status updates automatically. The driver's live location is not available in this version yet.",
+  "La position GPS du chauffeur est affichée lorsqu’elle est disponible ; la carte intégrée n’est pas encore activée.": "The status updates automatically. The driver's live location is not available in this version yet.",
   "Mes dernières courses": "My recent rides", "Aucune course pour le moment.": "No rides yet.",
   "Rechercher une course (référence, statut, véhicule)": "Search rides (reference, status, vehicle)",
   "Date de début (AAAA-MM-JJ)": "Start date (YYYY-MM-DD)",
@@ -284,6 +284,9 @@ const ENGLISH: Record<string, string> = {
   "Aucun paiement n’est débité ou enregistré dans l’application pour le moment.": "No payment is charged or recorded in the app at this time.",
   "Le choix du mode de paiement dans l’application sera disponible après la configuration du service de paiement.": "Selecting a payment method in the app will be available after the payment service is configured.",
   "Fonction non activée": "Feature not enabled",
+  "Actualiser mes signalements": "Refresh my reports",
+  "Actualiser la conversation": "Refresh conversation",
+  "La position GPS du chauffeur est affichée lorsqu’elle est disponible ; la carte intégrée n’est pas encore activée.": "The driver’s GPS position is shown when available; the in-app map is not enabled yet.",
   "Les codes promotionnels pourront être vérifiés ici lorsque YOUGO aura configuré les offres et leurs conditions.": "Promo codes can be checked here once YOUGO has configured offers and their terms.",
   "Codes promotionnels": "Promo codes",
   "Saisissez un code promotionnel": "Enter a promo code",
@@ -691,8 +694,8 @@ export default function App() {
     } finally { setSupportHistoryLoading(false); }
   }
 
-  async function loadSupportMessages(ticketId: string) {
-    setSupportSelectedTicketId(ticketId); setSupportReply("");
+  async function loadSupportMessages(ticketId: string, preserveDraft = false) {
+    setSupportSelectedTicketId(ticketId); if (!preserveDraft) setSupportReply("");
     try {
       const { data, error } = await supabase.from("support_messages").select("id,author_role,message,created_at")
         .eq("incident_report_id", ticketId).order("created_at", { ascending: true });
@@ -1501,7 +1504,12 @@ export default function App() {
                     <Action label={supportSending ? t(language, "Envoi…") : t(language, "Envoyer le signalement")} onPress={() => shareSupportMessage(true)} disabled={supportSending || !supportDescription.trim()} />
                     <Text style={styles.hint}>{t(language, "Votre signalement sera enregistré dans YOUGO. Vous pourrez suivre son statut et lire les réponses de l’équipe ici.")}</Text>
                     <View style={{ height: 18 }} />
-                    <Text style={styles.label}>{t(language, "Mes signalements")}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={styles.label}>{t(language, "Mes signalements")}</Text>
+                      <View style={{ minWidth: 150 }}>
+                        <Action label={t(language, "Actualiser mes signalements")} onPress={loadSupportTickets} disabled={supportHistoryLoading} secondary />
+                      </View>
+                    </View>
                     {supportHistoryLoading ? <ActivityIndicator color="#F5A623" /> : null}
                     {supportTickets.length === 0 && !supportHistoryLoading ? <Text style={styles.hint}>{t(language, "Aucun signalement envoyé pour le moment.")}</Text> : null}
                     {supportTickets.map(ticket => (
@@ -1514,6 +1522,7 @@ export default function App() {
                     {supportSelectedTicketId ? (
                       <View style={styles.historyRide}>
                         <Text style={styles.label}>{t(language, "Conversation avec l’équipe YOUGO")}</Text>
+                        <Action label={t(language, "Actualiser la conversation")} onPress={() => loadSupportMessages(supportSelectedTicketId, true)} secondary />
                         {supportMessages.map(item => (
                           <View key={item.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#33333322" }}>
                             <Text style={styles.rideStatus}>{item.author_role === "staff" ? "YOUGO" : t(language, "Vous")} · {new Date(item.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
