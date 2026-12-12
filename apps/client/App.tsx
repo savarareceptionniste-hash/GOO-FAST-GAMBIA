@@ -140,8 +140,10 @@ export default function App() {
   }
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); })
-      .catch(() => setReady(true));
+    supabase.auth.getSession().then(
+      ({ data }) => { setSession(data.session); setReady(true); },
+      () => setReady(true)
+    );
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => data.subscription.unsubscribe();
   }, []);
@@ -192,15 +194,26 @@ export default function App() {
     let active = true;
     setProfileLoading(true);
     supabase.from("profiles").select("full_name,phone,date_of_birth,address").eq("id", session.user.id).single()
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error || !data) { Alert.alert(t(language, "Mon profil"), t(language, "Impossible de charger le profil.")); return; }
-        setProfileFullName(data.full_name ?? "");
-        setProfilePhone(data.phone ?? "");
-        setProfileDob(data.date_of_birth ?? "");
-        setProfileAddress(data.address ?? "");
-      })
-      .finally(() => { if (active) setProfileLoading(false); });
+      .then(
+        ({ data, error }) => {
+          if (!active) return;
+          if (error || !data) {
+            Alert.alert(t(language, "Mon profil"), t(language, "Impossible de charger le profil."));
+            setProfileLoading(false);
+            return;
+          }
+          setProfileFullName(data.full_name ?? "");
+          setProfilePhone(data.phone ?? "");
+          setProfileDob(data.date_of_birth ?? "");
+          setProfileAddress(data.address ?? "");
+          setProfileLoading(false);
+        },
+        () => {
+          if (!active) return;
+          Alert.alert(t(language, "Mon profil"), t(language, "Impossible de charger le profil."));
+          setProfileLoading(false);
+        }
+      );
     return () => { active = false; };
   }, [session, showProfile, language]);
 
