@@ -254,7 +254,7 @@ export default function App() {
             <TextInput style={styles.input} placeholder={t(language, "Mot de passe (8 caractères minimum)")} value={password} onChangeText={setPassword} secureTextEntry editable={!busy} />
             <Action label={authMode === "signup" ? t(language, "Créer mon compte") : t(language, "Me connecter")} onPress={submitAuth} disabled={busy} />
             <Action label={authMode === "signup" ? t(language, "J'ai déjà un compte : me connecter") : t(language, "Créer un nouveau compte")} onPress={() => setAuthMode(authMode === "signup" ? "login" : "signup")} disabled={busy} secondary />
-            <Text style={styles.status}>{message}</Text>
+            <Text style={styles.status}>{t(language, message)}</Text>
           </View>
         ) : <>
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
