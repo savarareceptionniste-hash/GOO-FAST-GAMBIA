@@ -45,7 +45,7 @@ export default function App() {
 
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
-    if (!/^\\S+@\\S+\\.\\S+$/.test(cleanEmail)) {
+    if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
       Alert.alert("Adresse e-mail invalide", "Saisissez une adresse e-mail valide.");
       return;
     }
