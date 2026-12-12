@@ -201,8 +201,9 @@ export default function App() {
         Alert.alert("Format non accepté", "Choisissez un fichier PDF, JPG ou PNG.");
         return;
       }
-      const safeName = asset.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
-      uploadedPath = session.user.id + "/" + driver.id + "/" + Date.now() + "_" + safeName;
+      const extension = mimeType === "application/pdf" ? "pdf" : mimeType === "image/png" ? "png" : "jpg";
+      const baseName = asset.name.replace(/\\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(-70) || "document";
+      uploadedPath = session.user.id + "/" + driver.id + "/" + Date.now() + "_" + baseName + "." + extension;
       const blob = await (await fetch(asset.uri)).blob();
       const { error: uploadError } = await supabase.storage.from("yougo-driver-documents").upload(uploadedPath, blob, { contentType: mimeType, upsert: false });
       if (uploadError) throw uploadError;
