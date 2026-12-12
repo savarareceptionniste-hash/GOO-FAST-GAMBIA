@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, Animated, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Linking, Share, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -71,6 +71,18 @@ const ENGLISH: Record<string, string> = {
   "Impossible d’enregistrer cette adresse.": "Could not save this address.", "Adresse introuvable. Vérifiez le texte saisi.": "Address not found. Check the address you entered.",
   "Enregistrez votre domicile, votre travail ou vos lieux fréquents.": "Save your home, work, or frequent places.",
   "Vous pouvez enregistrer jusqu’à 10 adresses.": "You can save up to 10 addresses.",
+  "Signaler un problème": "Report a problem", "Sélectionnez la course concernée": "Select the ride concerned",
+  "Choisir un motif": "Choose an issue", "Problème avec le chauffeur": "Problem with the driver",
+  "Problème de sécurité": "Safety concern", "Problème de tarif ou paiement": "Fare or payment issue",
+  "Objet perdu": "Lost item", "Problème avec l’application": "App issue", "Autre": "Other",
+  "Décrivez le problème": "Describe the problem", "Décrivez ce qui s’est passé pour aider notre équipe.": "Describe what happened so our team can help.",
+  "Envoyer le signalement": "Send report", "Contacter l’assistance": "Contact support",
+  "Aucune course disponible.": "No rides available.", "Veuillez sélectionner une course.": "Please select a ride.",
+  "Veuillez décrire le problème.": "Please describe the issue.", "Préparation du message…": "Preparing message…",
+  "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer.": "A message will be prepared. Choose WhatsApp, email, or another app to send it.",
+  "Assistance YOUGO": "YOUGO Support", "Course concernée": "Ride concerned", "Motif": "Issue", "Description": "Description",
+  "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.": "Hello YOUGO team, I need help with my account or a ride.",
+  "Le partage n’est pas disponible sur cet appareil.": "Sharing is not available on this device.",
   "Le partage de fichiers n’est pas disponible sur cet appareil.": "File sharing is not available on this device.",
   "Impossible de créer le reçu PDF. Réessayez.": "Could not create the PDF receipt. Please try again.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
@@ -151,6 +163,10 @@ export default function App() {
   const [savedAddressLabel, setSavedAddressLabel] = useState("");
   const [savedAddressQuery, setSavedAddressQuery] = useState("");
   const [savingAddress, setSavingAddress] = useState(false);
+  const [supportRideId, setSupportRideId] = useState("");
+  const [supportIssueType, setSupportIssueType] = useState("Problème avec le chauffeur");
+  const [supportDescription, setSupportDescription] = useState("");
+  const [supportSending, setSupportSending] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -245,6 +261,55 @@ export default function App() {
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, [menuSection, session, accountRole, language]);
+
+  useEffect(() => {
+    if (menuSection !== "Assistance" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    setHistoryLoading(true);
+    supabase.from("rides")
+      .select("id,status,vehicle_category,created_at,pickup_lat,pickup_lng,destination_lat,destination_lng,fare_estimate_gmd,currency,completed_at,cancelled_at")
+      .eq("passenger_user_id", session.user.id)
+      .order("created_at", { ascending: false }).limit(20)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error) setHistoryRides((data ?? []) as Ride[]);
+        else Alert.alert(t(language, "Assistance"), error.message);
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [menuSection, session, accountRole, language]);
+
+  async function shareSupportMessage(report: boolean) {
+    if (supportSending) return;
+    if (report && !supportRideId) {
+      Alert.alert(t(language, "Assistance"), t(language, "Veuillez sélectionner une course."));
+      return;
+    }
+    if (report && !supportDescription.trim()) {
+      Alert.alert(t(language, "Assistance"), t(language, "Veuillez décrire le problème."));
+      return;
+    }
+    setSupportSending(true);
+    try {
+      const ride = historyRides.find(item => item.id === supportRideId);
+      const message = report
+        ? [
+            "YOUGO — " + t(language, "Signaler un problème"),
+            t(language, "Course concernée") + ": " + (ride?.id ?? ""),
+            t(language, "Statut") + ": " + (ride ? rideStatusLabel(ride.status, language) : ""),
+            t(language, "Motif") + ": " + t(language, supportIssueType),
+            t(language, "Description") + ": " + supportDescription.trim()
+          ].join("\\n")
+        : t(language, "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.");
+      const result = await Share.share({ title: t(language, "Assistance YOUGO"), message });
+      if (result.action === Share.sharedAction) {
+        setSupportDescription("");
+        Alert.alert(t(language, "Assistance YOUGO"), t(language, "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer."));
+      }
+    } catch (error) {
+      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Le partage n’est pas disponible sur cet appareil."));
+    } finally { setSupportSending(false); }
+  }
 
   useEffect(() => {
     if (menuSection !== "Adresses" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
@@ -620,6 +685,33 @@ export default function App() {
             </View>
             {menuSection ? (
               <View>
+                {menuSection === "Assistance" ? (
+                  <View>
+                    <Text style={styles.hint}>{t(language, "Décrivez ce qui s’est passé pour aider notre équipe.")}</Text>
+                    <Text style={styles.label}>{t(language, "Sélectionnez la course concernée")}</Text>
+                    {historyLoading ? <ActivityIndicator style={{ marginVertical: 12 }} color="#F5A623" /> : null}
+                    {historyRides.length === 0 && !historyLoading ? <Text style={styles.hint}>{t(language, "Aucune course disponible.")}</Text> : null}
+                    {historyRides.slice(0, 8).map(ride => (
+                      <TouchableOpacity key={ride.id} onPress={() => setSupportRideId(ride.id)} style={[styles.historyRide, supportRideId === ride.id && { borderColor: "#F5A623", borderWidth: 2 }]}>
+                        <Text style={styles.rideStatus}>{rideStatusLabel(ride.status, language)}</Text>
+                        <Text style={styles.hint}>{new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} · {ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : t(language, "Voiture")}</Text>
+                        <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <Text style={styles.label}>{t(language, "Choisir un motif")}</Text>
+                    {["Problème avec le chauffeur", "Problème de sécurité", "Problème de tarif ou paiement", "Objet perdu", "Problème avec l’application", "Autre"].map(issue => (
+                      <TouchableOpacity key={issue} onPress={() => setSupportIssueType(issue)} style={[styles.historyRide, { paddingVertical: 10 }, supportIssueType === issue && { borderColor: "#F5A623", borderWidth: 2 }]}>
+                        <Text style={styles.rideStatus}>{t(language, issue)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <Text style={styles.label}>{t(language, "Décrivez le problème")}</Text>
+                    <TextInput style={[styles.input, { minHeight: 100, textAlignVertical: "top" }]} multiline maxLength={1200} placeholder={t(language, "Décrivez ce qui s’est passé pour aider notre équipe.")} value={supportDescription} onChangeText={setSupportDescription} editable={!supportSending} />
+                    <Action label={supportSending ? t(language, "Préparation du message…") : t(language, "Envoyer le signalement")} onPress={() => shareSupportMessage(true)} disabled={supportSending || !supportRideId || !supportDescription.trim()} />
+                    <View style={{ height: 10 }} />
+                    <Action label={t(language, "Contacter l’assistance")} onPress={() => shareSupportMessage(false)} disabled={supportSending} secondary />
+                    <Text style={styles.hint}>{t(language, "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer.")}</Text>
+                  </View>
+                ) : null}
                 {menuSection === "Adresses" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Enregistrez votre domicile, votre travail ou vos lieux fréquents.")}</Text>
