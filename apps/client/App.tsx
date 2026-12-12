@@ -132,6 +132,20 @@ const ENGLISH: Record<string, string> = {
   "Objet perdu": "Lost item", "Problème avec l’application": "App issue", "Autre": "Other",
   "Décrivez le problème": "Describe the problem", "Décrivez ce qui s’est passé pour aider notre équipe.": "Describe what happened so our team can help.",
   "Envoyer le signalement": "Send report", "Contacter l’assistance": "Contact support",
+  "Facultatif": "Optional",
+  "Mes signalements": "My reports",
+  "Signalement envoyé à l’équipe YOUGO.": "Report sent to the YOUGO team.",
+  "Votre signalement sera enregistré dans YOUGO. Vous pourrez suivre son statut et lire les réponses de l’équipe ici.": "Your report will be saved in YOUGO. You can track its status and read the team's replies here.",
+  "Aucun signalement envoyé pour le moment.": "No reports sent yet.",
+  "Ouvert": "Open", "En cours d’examen": "Under review", "Résolu": "Resolved", "Fermé": "Closed",
+  "Conversation avec l’équipe YOUGO": "Conversation with the YOUGO team", "Vous": "You",
+  "Votre réponse…": "Your reply…", "Répondre": "Reply", "Envoi…": "Sending…",
+  "Impossible de charger les signalements.": "Could not load reports.",
+  "Impossible de charger la conversation.": "Could not load the conversation.",
+  "Impossible d’envoyer votre réponse.": "Could not send your reply.",
+  "Connectez-vous pour envoyer un signalement.": "Sign in to send a report.",
+  "Impossible d’enregistrer le signalement.": "Could not save the report.",
+  "Le signalement n’a pas pu être envoyé.": "The report could not be sent.",
   "Aucune course disponible.": "No rides available.", "Veuillez sélectionner une course.": "Please select a ride.",
   "Veuillez décrire le problème.": "Please describe the issue.", "Préparation du message…": "Preparing message…",
   "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer.": "A message will be prepared. Choose WhatsApp, email, or another app to send it.",
@@ -1473,7 +1487,7 @@ export default function App() {
                     <Action label={supportSending ? t(language, "Envoi…") : t(language, "Envoyer le signalement")} onPress={() => shareSupportMessage(true)} disabled={supportSending || !supportDescription.trim()} />
                     <Text style={styles.hint}>{t(language, "Votre signalement sera enregistré dans YOUGO. Vous pourrez suivre son statut et lire les réponses de l’équipe ici.")}</Text>
                     <View style={{ height: 18 }} />
-                    <Text style={styles.sectionTitle}>{t(language, "Mes signalements")}</Text>
+                    <Text style={styles.label}>{t(language, "Mes signalements")}</Text>
                     {supportHistoryLoading ? <ActivityIndicator color="#F5A623" /> : null}
                     {supportTickets.length === 0 && !supportHistoryLoading ? <Text style={styles.hint}>{t(language, "Aucun signalement envoyé pour le moment.")}</Text> : null}
                     {supportTickets.map(ticket => (
@@ -1485,7 +1499,7 @@ export default function App() {
                     ))}
                     {supportSelectedTicketId ? (
                       <View style={styles.historyRide}>
-                        <Text style={styles.sectionTitle}>{t(language, "Conversation avec l’équipe YOUGO")}</Text>
+                        <Text style={styles.label}>{t(language, "Conversation avec l’équipe YOUGO")}</Text>
                         {supportMessages.map(item => (
                           <View key={item.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#33333322" }}>
                             <Text style={styles.rideStatus}>{item.author_role === "staff" ? "YOUGO" : t(language, "Vous")} · {new Date(item.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
