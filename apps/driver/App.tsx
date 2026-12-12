@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
+import * as DocumentPicker from "expo-document-picker";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
 type Driver = { id: string; approval_status: string; availability: string };
 type Vehicle = { id: string; category: string; approval_status: string };
+type DriverDocument = { id: string; document_type: string; entity_type: string; review_status: string; created_at: string; reviewed_at: string | null };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
 type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number };
 
@@ -16,6 +18,9 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [driver, setDriver] = useState<Driver | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [documents, setDocuments] = useState<DriverDocument[]>([]);
+  const [licenceNumber, setLicenceNumber] = useState("");
+  const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
   const [activeRide, setActiveRide] = useState<DriverActiveRide | null>(null);
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
@@ -36,13 +41,22 @@ export default function App() {
     try {
       const result = await dispatch("apply_driver");
       setDriver(result.driver as Driver);
+      const [profileResult, documentResult] = await Promise.all([
+        supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
+        supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false })
+      ]);
+      if (profileResult.error) throw profileResult.error;
+      if (documentResult.error) throw documentResult.error;
+      setLicenceNumber(profileResult.data?.licence_number ?? "");
+      setServiceArea(profileResult.data?.service_area ?? "");
+      setDocuments((documentResult.data ?? []) as DriverDocument[]);
       setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Candidature en attente de validation par Yougo.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Profil chauffeur indisponible."); }
   }
 
   useEffect(() => {
     if (session) void refreshDriver();
-    else { setDriver(null); setVehicles([]); setOffers([]); }
+    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setLicenceNumber(""); setServiceArea(""); }
   }, [session]);
 
   useEffect(() => {
@@ -140,6 +154,84 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function saveDriverDetails() {
+    if (!driver || !session) return;
+    if (!licenceNumber.trim() || !serviceArea.trim()) {
+      Alert.alert("Profil chauffeur", "Renseignez le numéro de permis et votre zone de service.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.from("driver_profiles").update({
+        licence_number: licenceNumber.trim(),
+        service_area: serviceArea.trim()
+      }).eq("id", driver.id).eq("user_id", session.user.id);
+      if (error) throw error;
+      setMessage("Vos informations de permis et de zone ont été enregistrées. La validation reste gérée par YOUGO.");
+      Alert.alert("Profil enregistré", "Vos informations ont été mises à jour. Cela ne modifie pas votre statut de validation.");
+    } catch (e) {
+      Alert.alert("Profil chauffeur", e instanceof Error ? e.message : "Enregistrement impossible.");
+    } finally { setBusy(false); }
+  }
+
+  async function uploadDriverDocument(documentType: "driver_licence" | "national_id" | "vehicle_registration" | "vehicle_insurance") {
+    if (!driver || !session) return;
+    const isVehicleDocument = documentType === "vehicle_registration" || documentType === "vehicle_insurance";
+    const vehicle = vehicles.find(item => item.approval_status !== "rejected") ?? vehicles[0];
+    if (isVehicleDocument && !vehicle) {
+      Alert.alert("Document véhicule", "Enregistrez d'abord votre véhicule.");
+      return;
+    }
+    setBusy(true);
+    let uploadedPath: string | null = null;
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/pdf", "image/jpeg", "image/png"],
+        copyToCacheDirectory: true,
+        multiple: false
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const asset = picked.assets[0];
+      if (asset.size != null && asset.size > 10 * 1024 * 1024) {
+        Alert.alert("Fichier trop volumineux", "La taille maximale autorisée est de 10 Mo.");
+        return;
+      }
+      const mimeType = asset.mimeType || (asset.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : asset.name.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg");
+      if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) {
+        Alert.alert("Format non accepté", "Choisissez un fichier PDF, JPG ou PNG.");
+        return;
+      }
+      const extension = asset.name.includes(".") ? asset.name.split(".").pop()!.toLowerCase() : (mimeType === "application/pdf" ? "pdf" : mimeType === "image/png" ? "png" : "jpg");
+      const safeName = asset.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-80);
+      uploadedPath = session.user.id + "/" + driver.id + "/" + Date.now() + "_" + safeName;
+      const blob = await (await fetch(asset.uri)).blob();
+      const { error: uploadError } = await supabase.storage.from("yougo-driver-documents").upload(uploadedPath, blob, { contentType: mimeType, upsert: false });
+      if (uploadError) throw uploadError;
+      const { error: insertError } = await supabase.from("driver_documents").insert({
+        driver_profile_id: driver.id,
+        entity_type: isVehicleDocument ? "vehicle" : "driver_profile",
+        entity_id: isVehicleDocument ? vehicle!.id : driver.id,
+        document_type: documentType,
+        storage_path: uploadedPath,
+        mime_type: mimeType
+      });
+      if (insertError) {
+        await supabase.storage.from("yougo-driver-documents").remove([uploadedPath]);
+        uploadedPath = null;
+        throw insertError;
+      }
+      const { data, error: readError } = await supabase.from("driver_documents")
+        .select("id,document_type,entity_type,review_status,created_at,reviewed_at")
+        .eq("driver_profile_id", driver.id).order("created_at", { ascending: false });
+      if (readError) throw readError;
+      setDocuments((data ?? []) as DriverDocument[]);
+      setMessage("Document envoyé. Son statut est maintenant « en attente » jusqu'à la vérification de YOUGO.");
+      Alert.alert("Document envoyé", "Le document a été transmis à l'équipe YOUGO pour vérification.");
+    } catch (e) {
+      Alert.alert("Envoi du document", e instanceof Error ? e.message : "Impossible d'envoyer ce document.");
+    } finally { setBusy(false); }
+  }
+
   async function toggleAvailability() {
     if (!driver) return;
     const online = driver.availability !== "online";
@@ -191,6 +283,13 @@ export default function App() {
               : <Action label={driver.availability === "online" ? "Passer hors ligne" : "Passer en ligne"} onPress={toggleAvailability} disabled={busy || driver.availability === "on_trip"} />}
           </View>
           <View style={styles.panel}>
+            <Text style={styles.section}>Mon profil conducteur</Text>
+            <TextInput style={styles.input} placeholder="Numéro du permis de conduire" value={licenceNumber} onChangeText={setLicenceNumber} autoCapitalize="characters" />
+            <TextInput style={styles.input} placeholder="Zone de service (ville / quartier)" value={serviceArea} onChangeText={setServiceArea} />
+            <Action label="Enregistrer mon profil" onPress={saveDriverDetails} disabled={busy} />
+            <Text style={styles.hint}>Ces informations peuvent être modifiées par vous. Le statut de validation reste réservé à l'équipe YOUGO.</Text>
+          </View>
+          <View style={styles.panel}>
             <Text style={styles.section}>Enregistrer un véhicule</Text>
             <View style={styles.row}>
               <Action label="Voiture" onPress={() => setCategory("car")} secondary={category !== "car"} />
@@ -201,6 +300,15 @@ export default function App() {
             <TextInput style={styles.input} placeholder="Modèle (facultatif)" value={model} onChangeText={setModel} />
             <Action label="Enregistrer le véhicule" onPress={registerVehicle} disabled={busy} />
             {vehicles.map(v => <Text key={v.id} style={styles.hint}>{v.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — validation : {v.approval_status}</Text>)}
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.section}>Mes documents de vérification</Text>
+            <Text style={styles.hint}>Formats acceptés : PDF, JPG ou PNG. Taille maximale : 10 Mo par fichier.</Text>
+            <Action label="Envoyer mon permis de conduire" onPress={() => uploadDriverDocument("driver_licence")} disabled={busy} />
+            <Action label="Envoyer ma pièce d'identité" onPress={() => uploadDriverDocument("national_id")} disabled={busy} secondary />
+            <Action label="Envoyer la carte grise" onPress={() => uploadDriverDocument("vehicle_registration")} disabled={busy || vehicles.length === 0} secondary />
+            <Action label="Envoyer l'assurance du véhicule" onPress={() => uploadDriverDocument("vehicle_insurance")} disabled={busy || vehicles.length === 0} secondary />
+            {documents.length === 0 ? <Text style={styles.hint}>Aucun document transmis pour le moment.</Text> : documents.map(doc => <Text key={doc.id} style={styles.hint}>{({driver_licence:"Permis",national_id:"Pièce d'identité",vehicle_registration:"Carte grise",vehicle_insurance:"Assurance"} as Record<string,string>)[doc.document_type] ?? doc.document_type} — {({pending:"En attente",approved:"Approuvé",rejected:"À corriger"} as Record<string,string>)[doc.review_status] ?? doc.review_status}</Text>)}
           </View>
           {activeRide ? <View style={styles.panel}>
             <Text style={styles.section}>{activeRide.status === "arrived" ? "Vous êtes arrivé" : activeRide.status === "in_progress" ? "Course en cours" : "Course acceptée"}</Text>
