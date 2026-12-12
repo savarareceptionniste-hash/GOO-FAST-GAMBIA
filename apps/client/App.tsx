@@ -836,7 +836,7 @@ export default function App() {
                         placeholder={t(language, "Saisissez un code promotionnel")}
                         autoCapitalize="characters"
                         autoCorrect={false}
-                        editable={false}
+                        editable={true}
                       />
                       <Action label={t(language, "Vérifier le code")} onPress={() => {}} disabled />
                       <Text style={styles.hint}>{t(language, "Aucun code promotionnel n’est actuellement configuré.")}</Text>
