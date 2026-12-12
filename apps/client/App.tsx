@@ -56,6 +56,10 @@ const ENGLISH: Record<string, string> = {
   "Aucune course enregistrée.": "No rides recorded.", "Voir les détails": "View details", "Masquer les détails": "Hide details",
   "Point de prise en charge": "Pickup location", "Destination": "Destination", "Tarif estimé": "Estimated fare",
   "Date de la course": "Ride date", "Adresse non disponible": "Address unavailable", "Actualiser": "Refresh",
+  "Reçu de course": "Ride receipt", "Informations du chauffeur": "Driver information", "Chauffeur non renseigné": "Driver not recorded",
+  "Véhicule": "Vehicle", "Immatriculation": "Registration", "Événements de la course": "Ride events", "Aucun événement enregistré.": "No events recorded.",
+  "Heure de fin": "Completion time", "Cette course n’a pas de tarif enregistré.": "No fare is recorded for this ride.",
+  "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.": "Estimate only — this receipt is not proof of payment.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
   "Demande enregistrée, mais aucun chauffeur admissible n’est disponible pour le moment.": "Request saved, but no eligible driver is available right now.",
   "Demande envoyée. Recherche d’un chauffeur en cours.": "Request sent. Searching for a driver.",
@@ -150,6 +154,7 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [expandedHistoryRideId, setExpandedHistoryRideId] = useState<string | null>(null);
   const [historyAddresses, setHistoryAddresses] = useState<Record<string, { pickup: string; destination: string }>>({});
+  const [historyReceiptData, setHistoryReceiptData] = useState<Record<string, { events: RideEvent[]; driver: { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null } | null }>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const searchPulse = useRef(new Animated.Value(0.94)).current;
@@ -225,8 +230,27 @@ export default function App() {
   async function toggleHistoryRide(ride: Ride) {
     if (expandedHistoryRideId === ride.id) { setExpandedHistoryRideId(null); return; }
     setExpandedHistoryRideId(ride.id);
-    if (historyAddresses[ride.id]) return;
+    if (historyAddresses[ride.id] && historyReceiptData[ride.id]) return;
     try {
+      const [eventResult, driverResult] = await Promise.all([
+        supabase.from("ride_events").select("id,event_type,created_at").eq("ride_id", ride.id).order("created_at", { ascending: true }).limit(30),
+        dispatch("get_ride_confirmation", { rideId: ride.id }).catch(() => null)
+      ]);
+      const confirmation = driverResult?.confirmation ?? null;
+      setHistoryReceiptData(current => ({
+        ...current,
+        [ride.id]: {
+          events: (eventResult.data ?? []) as RideEvent[],
+          driver: confirmation ? {
+            driverName: confirmation.driverName ?? null,
+            driverPhone: confirmation.driverPhone ?? null,
+            vehicleCategory: confirmation.vehicleCategory ?? ride.vehicle_category,
+            vehicleMake: confirmation.vehicleMake ?? null,
+            vehicleModel: confirmation.vehicleModel ?? null,
+            registrationNumber: confirmation.registrationNumber ?? null
+          } : null
+        }
+      }));
       const [pickup, destination] = await Promise.all([
         Location.reverseGeocodeAsync({ latitude: Number(ride.pickup_lat), longitude: Number(ride.pickup_lng) }),
         Location.reverseGeocodeAsync({ latitude: Number(ride.destination_lat), longitude: Number(ride.destination_lng) })
@@ -464,7 +488,29 @@ export default function App() {
                             <Text style={styles.hint}>{historyAddresses[ride.id]?.pickup ?? t(language, "Chargement de votre historique…")}</Text>
                             <Text style={styles.label}>{t(language, "Destination")}</Text>
                             <Text style={styles.hint}>{historyAddresses[ride.id]?.destination ?? t(language, "Chargement de votre historique…")}</Text>
-                            {ride.fare_estimate_gmd == null ? <Text style={styles.hint}>{t(language, "Tarif estimé")}: —</Text> : <Text style={styles.hint}>{t(language, "Tarif estimé")}: {Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} GMD</Text>}
+                            <View style={styles.receiptDivider} />
+                            <Text style={styles.receiptTitle}>{t(language, "Reçu de course")}</Text>
+                            <Text style={styles.label}>{t(language, "Référence : ")}{ride.id}</Text>
+                            <Text style={styles.hint}>{t(language, "Date de la course")}: {new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
+                            {ride.completed_at ? <Text style={styles.hint}>{t(language, "Heure de fin")}: {new Date(ride.completed_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text> : null}
+                            <Text style={styles.hint}>{t(language, "Statut")}: {rideStatusLabel(ride.status, language)}</Text>
+                            <Text style={styles.label}>{t(language, "Point de prise en charge")}</Text>
+                            <Text style={styles.hint}>{historyAddresses[ride.id]?.pickup ?? t(language, "Chargement de votre historique…")}</Text>
+                            <Text style={styles.label}>{t(language, "Destination")}</Text>
+                            <Text style={styles.hint}>{historyAddresses[ride.id]?.destination ?? t(language, "Chargement de votre historique…")}</Text>
+                            <Text style={styles.label}>{t(language, "Informations du chauffeur")}</Text>
+                            <Text style={styles.hint}>{historyReceiptData[ride.id]?.driver?.driverName ?? t(language, "Chauffeur non renseigné")}</Text>
+                            {historyReceiptData[ride.id]?.driver?.driverPhone ? <Text style={styles.hint}>{historyReceiptData[ride.id].driver?.driverPhone}</Text> : null}
+                            {historyReceiptData[ride.id]?.driver ? <Text style={styles.hint}>{[historyReceiptData[ride.id].driver?.vehicleMake, historyReceiptData[ride.id].driver?.vehicleModel].filter(Boolean).join(" ") || t(language, ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture")}</Text> : null}
+                            {historyReceiptData[ride.id]?.driver?.registrationNumber ? <Text style={styles.hint}>{t(language, "Immatriculation")}: {historyReceiptData[ride.id].driver?.registrationNumber}</Text> : null}
+                            <View style={styles.receiptDivider} />
+                            <Text style={styles.label}>{t(language, "Tarif estimé")}</Text>
+                            {ride.fare_estimate_gmd == null ? <Text style={styles.hint}>{t(language, "Cette course n’a pas de tarif enregistré.")}</Text> : <Text style={styles.historyFare}>{Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} {ride.currency ?? "GMD"}</Text>}
+                            <Text style={styles.hint}>{t(language, "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.")}</Text>
+                            <View style={styles.receiptDivider} />
+                            <Text style={styles.label}>{t(language, "Événements de la course")}</Text>
+                            {(historyReceiptData[ride.id]?.events ?? []).map(event => <Text key={event.id} style={styles.hint}>• {eventLabel(event.event_type, language)} · {new Date(event.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>)}
+                            {historyReceiptData[ride.id] && historyReceiptData[ride.id].events.length === 0 ? <Text style={styles.hint}>{t(language, "Aucun événement enregistré.")}</Text> : null}
                           </View>
                         ) : null}
                       </View>
@@ -714,5 +760,6 @@ const styles = StyleSheet.create({
   rideStatus: { color: "#101828", fontWeight: "800" }, event: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: "#EAECF0" },
   historyRide: { paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#EAECF0" }, historyRideTop: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   historyFare: { color: "#8A5100", fontWeight: "900", fontSize: 14 }, historyDetails: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: "#F8FAFC" },
+  receiptTitle: { color: "#101828", fontSize: 16, fontWeight: "900", marginTop: 6, marginBottom: 8 }, receiptDivider: { height: 1, backgroundColor: "#D0D5DD", marginVertical: 12 },
   eventTitle: { color: "#344054", fontWeight: "700" }, footer: { color: "#98A2B3", fontSize: 12, lineHeight: 18, marginTop: 16 }
 });
