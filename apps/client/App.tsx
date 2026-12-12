@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
@@ -8,6 +8,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string };
 type RideEvent = { id: string; event_type: string; created_at: string };
 type Language = "en" | "fr";
+type AccountRole = "admin" | "passenger" | "driver";
 
 const ENGLISH: Record<string, string> = {
   "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
@@ -47,7 +48,13 @@ const ENGLISH: Record<string, string> = {
   "Destination invalide": "Invalid destination", "Saisissez une latitude et une longitude valides.": "Enter valid latitude and longitude coordinates.",
   "Autorisez la localisation pour définir votre point de départ.": "Allow location access to set your pickup point.",
   "Demande impossible": "Request failed", "Une erreur est survenue.": "Something went wrong.",
-  "La langue ne peut pas être enregistrée sur cet appareil.": "The language could not be saved on this device."
+  "La langue ne peut pas être enregistrée sur cet appareil.": "The language could not be saved on this device.",
+  "Espace administrateur": "Administrator area", "Profil ADMIN": "ADMIN PROFILE",
+  "Tu es connecté avec un compte administrateur YOUGO.": "You are signed in with a YOUGO administrator account.",
+  "Rôle du compte": "Account role", "ADMINISTRATEUR": "ADMINISTRATOR",
+  "Ouvrir YOUGO Operations": "Open YOUGO Operations",
+  "Le profil de ce compte n’a pas pu être vérifié. Réessaie ou contacte l’administrateur.": "This account profile could not be verified. Try again or contact the administrator.",
+  "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app."
 };
 function t(language: Language, french: string) { return language === "fr" ? french : (ENGLISH[french] ?? french); }
 
@@ -88,6 +95,8 @@ function eventLabel(event: string, language: Language) {
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
+  const [accountRole, setAccountRole] = useState<AccountRole | null>(null);
+  const [roleLoading, setRoleLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
   const [showSettings, setShowSettings] = useState(false);
@@ -128,7 +137,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!session) { setRides([]); setRideEvents([]); return; }
+    if (!session) { setAccountRole(null); setRides([]); setRideEvents([]); return; }
+    let active = true;
+    setRoleLoading(true);
+    supabase.from("profiles").select("account_role").eq("id", session.user.id).single()
+      .then(({ data, error }) => {
+        if (!active) return;
+        const role = data?.account_role;
+        setAccountRole(!error && (role === "admin" || role === "passenger" || role === "driver") ? role : null);
+      })
+      .catch(() => { if (active) setAccountRole(null); })
+      .finally(() => { if (active) setRoleLoading(false); });
+    return () => { active = false; };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || accountRole !== "passenger") { setRides([]); setRideEvents([]); return; }
     let active = true;
     const load = async () => {
       const { data, error } = await supabase.from("rides")
@@ -150,7 +174,12 @@ export default function App() {
     void load();
     const timer = setInterval(() => { void load(); }, 6000);
     return () => { active = false; clearInterval(timer); };
-  }, [session]);
+  }, [session, accountRole]);
+
+  async function openOperations() {
+    try { await Linking.openURL("https://yougo-operations.vercel.app/"); }
+    catch { Alert.alert("YOUGO Operations", "Impossible d’ouvrir le tableau de bord."); }
+  }
 
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
@@ -256,7 +285,21 @@ export default function App() {
             <Action label={authMode === "signup" ? t(language, "J'ai déjà un compte : me connecter") : t(language, "Créer un nouveau compte")} onPress={() => setAuthMode(authMode === "signup" ? "login" : "signup")} disabled={busy} secondary />
             <Text style={styles.status}>{t(language, message)}</Text>
           </View>
-        ) : <>
+        ) : roleLoading ? (
+          <View style={styles.panel}><ActivityIndicator color="#F5A623" /><Text style={styles.hint}>Vérification du profil...</Text></View>
+        ) : accountRole === "admin" ? (
+          <View style={styles.panel}>
+            <Text style={styles.section}>{t(language, "Espace administrateur")}</Text>
+            <Text style={styles.rideStatus}>{t(language, "Profil ADMIN")}</Text>
+            <Text style={styles.hint}>{t(language, "Tu es connecté avec un compte administrateur YOUGO.")}</Text>
+            <Text style={styles.label}>{t(language, "Compte")}</Text>
+            <Text style={styles.hint}>{session.user.email || t(language, "Compte")}</Text>
+            <Text style={styles.label}>{t(language, "Rôle du compte")}</Text>
+            <Text style={styles.rideStatus}>{t(language, "ADMINISTRATEUR")}</Text>
+            <Action label={t(language, "Ouvrir YOUGO Operations")} onPress={openOperations} />
+            <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
+          </View>
+        ) : accountRole === "passenger" ? <>
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Commander une course")}</Text>
@@ -303,7 +346,13 @@ export default function App() {
               </View>
             )}
           </View>
-        </>}
+        </> : (
+          <View style={styles.panel}>
+            <Text style={styles.section}>{t(language, "Profil non reconnu")}</Text>
+            <Text style={styles.hint}>{t(language, "Le profil de ce compte n’a pas pu être vérifié. Réessaie ou contacte l’administrateur.")}</Text>
+            <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
+          </View>
+        )}
         {busy ? <ActivityIndicator style={{ margin: 16 }} color="#F5A623" /> : null}
         <Text style={styles.footer}>{t(language, "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.")}</Text>
       </ScrollView>
