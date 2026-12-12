@@ -24,6 +24,7 @@ const ENGLISH: Record<string, string> = {
   "Adresse": "Address",
   "Date de naissance (AAAA-MM-JJ)": "Date of birth (YYYY-MM-DD)",
   "Enregistrer mon profil": "Save my profile",
+  "Enregistré sur votre compte YOUGO.": "Saved to your YOUGO account.",
   "Chargement du profil…": "Loading profile…",
   "Profil mis à jour.": "Profile updated.",
   "Vérifiez le format de la date (AAAA-MM-JJ).": "Check the date format (YYYY-MM-DD).",
