@@ -29,8 +29,15 @@ type AuditRow = {
   previous_data: Record<string, unknown>; new_data: Record<string, unknown>; reason: string | null; created_at: string;
 };
 type SimpleRow = Record<string, string | number | boolean | null>;
+type RideRow = SimpleRow & {
+  id: string; passenger_user_id: string; assigned_driver_profile_id: string | null; assigned_vehicle_id: string | null;
+  status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null;
+  requested_at: string; pickup_lat: number | null; pickup_lng: number | null; destination_lat: number | null; destination_lng: number | null;
+};
+type RideEventRow = { id: string; event_type: string; event_data: Record<string, unknown> | null; created_at: string };
+type DriverLocationRow = { latitude: number; longitude: number; accuracy_meters: number | null; recorded_at: string };
 type DashboardData = {
-  clients: ClientRow[]; drivers: DriverRow[]; vehicles: VehicleRow[]; rides: SimpleRow[]; incidents: SimpleRow[];
+  clients: ClientRow[]; drivers: DriverRow[]; vehicles: VehicleRow[]; rides: RideRow[]; incidents: SimpleRow[];
   zones: SimpleRow[]; audit: AuditRow[];
   counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
@@ -53,6 +60,11 @@ function App() {
   const [selectedClientId, setSelectedClientId] = useState("");
   const [clientDetail, setClientDetail] = useState<ClientDetail | null>(null);
   const [clientDetailLoading, setClientDetailLoading] = useState(false);
+  const [rideSearch, setRideSearch] = useState("");
+  const [selectedRideId, setSelectedRideId] = useState("");
+  const [rideEvents, setRideEvents] = useState<RideEventRow[]>([]);
+  const [rideLocation, setRideLocation] = useState<DriverLocationRow | null>(null);
+  const [rideDetailLoading, setRideDetailLoading] = useState(false);
 
   useEffect(() => {
     if (!supabase) { setChecking(false); return; }
@@ -82,7 +94,7 @@ function App() {
         supabase.from("profiles").select("id,full_name,phone,created_at").eq("account_role", "passenger").order("created_at", { ascending: false }).limit(200),
         supabase.from("driver_profiles").select("id,user_id,approval_status,availability,created_at,profiles!driver_profiles_user_id_fkey(full_name,phone)").order("created_at", { ascending: false }).limit(100),
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
-        supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at").order("requested_at", { ascending: false }).limit(10),
+        supabase.from("rides").select("id,passenger_user_id,assigned_driver_profile_id,assigned_vehicle_id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,pickup_lat,pickup_lng,destination_lat,destination_lng").order("requested_at", { ascending: false }).limit(100),
         supabase.from("incident_reports").select("id,category,status,created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("profiles").select("id", { count: "exact", head: true }).eq("account_role", "passenger"),
@@ -99,7 +111,7 @@ function App() {
         clients: (clients.data ?? []) as ClientRow[],
         drivers: (drivers.data ?? []) as unknown as DriverRow[],
         vehicles: (vehicles.data ?? []) as unknown as VehicleRow[],
-        rides: (rides.data ?? []) as SimpleRow[], incidents: (incidents.data ?? []) as SimpleRow[],
+        rides: (rides.data ?? []) as RideRow[], incidents: (incidents.data ?? []) as SimpleRow[],
         zones: (zones.data ?? []) as SimpleRow[], audit: (audit.data ?? []) as unknown as AuditRow[],
         counts: {
           clients: clientCount.count ?? 0, drivers: driverCount.count ?? 0, vehicles: vehicleCount.count ?? 0,
@@ -115,6 +127,37 @@ function App() {
   }, [session]);
 
   useEffect(() => { if (session) void loadDashboard(); }, [session, loadDashboard]);
+  const selectedRide = data?.rides.find(ride => ride.id === selectedRideId) ?? null;
+  useEffect(() => {
+    if (!supabase || !session || !selectedRideId || !selectedRide) {
+      setRideEvents([]);
+      setRideLocation(null);
+      setRideDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setRideDetailLoading(true);
+    const loadRideDetails = async () => {
+      const [events, location] = await Promise.all([
+        supabase.from("ride_events").select("id,event_type,event_data,created_at").eq("ride_id", selectedRideId).order("created_at", { ascending: true }).limit(50),
+        selectedRide.assigned_driver_profile_id
+          ? supabase.from("driver_locations").select("latitude,longitude,accuracy_meters,recorded_at").eq("driver_profile_id", selectedRide.assigned_driver_profile_id).order("recorded_at", { ascending: false }).limit(1).maybeSingle()
+          : Promise.resolve({ data: null, error: null })
+      ]);
+      if (events.error) throw events.error;
+      if (location.error) throw location.error;
+      if (!active) return;
+      setRideEvents((events.data ?? []) as RideEventRow[]);
+      setRideLocation(location.data as DriverLocationRow | null);
+    };
+    loadRideDetails().catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "Impossible de charger les détails de la course.");
+    }).finally(() => {
+      if (active) setRideDetailLoading(false);
+    });
+    return () => { active = false; };
+  }, [session, selectedRideId, selectedRide?.assigned_driver_profile_id]);
+
 
   useEffect(() => {
     if (!supabase || !session || !selectedClientId) {
@@ -203,6 +246,7 @@ function App() {
       </section>
       <nav className="tabs" aria-label="Gestion administrative">
         <button className={tab === "clients" ? "tab active" : "tab"} onClick={() => setTab("clients")}>Clients ({data.clients.length})</button>
+        <button className={tab === "rides" ? "tab active" : "tab"} onClick={() => setTab("rides")}>Courses ({data.counts.rides})</button>
         <button className={tab === "drivers" ? "tab active" : "tab"} onClick={() => setTab("drivers")}>Chauffeurs ({data.drivers.length})</button>
         <button className={tab === "vehicles" ? "tab active" : "tab"} onClick={() => setTab("vehicles")}>Véhicules ({data.vehicles.length})</button>
         <button className={tab === "support" ? "tab active" : "tab"} onClick={() => setTab("support")}>Assistance ({data.counts.incidents})</button>
@@ -237,6 +281,31 @@ function App() {
           </>}
         </section>}
       </section>
+      {tab === "rides" && <section className="panel data-panel">
+        <div className="panel-heading"><div><h2>Gestion des courses</h2><p>Consultez les 100 dernières courses, leur chronologie et la dernière position GPS connue du chauffeur.</p></div></div>
+        <label className="ride-search">Rechercher une course<input value={rideSearch} onChange={event => setRideSearch(event.target.value)} placeholder="Référence, statut, client…" /></label>
+        {(() => {
+          const filtered = data.rides.filter(ride => [ride.id, ride.status, ride.vehicle_category, ride.passenger_user_id].some(value => value.toLowerCase().includes(rideSearch.trim().toLowerCase())));
+          return filtered.length === 0 ? <p>Aucune course ne correspond à la recherche.</p> : <div className="table-wrap"><table><thead><tr><th>Référence</th><th>Date</th><th>Client</th><th>Statut</th><th>Véhicule</th><th>Tarif estimé</th><th>Détails</th></tr></thead><tbody>
+            {filtered.map(ride => <tr key={ride.id}><td className="mono">{ride.id.slice(0, 8)}</td><td>{formatDate(ride.requested_at)}</td><td className="mono">{ride.passenger_user_id.slice(0, 8)}</td><td>{ride.status}</td><td>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{ride.fare_estimate_gmd == null ? "—" : `${Number(ride.fare_estimate_gmd).toFixed(0)} ${ride.currency || "GMD"}`}</td><td><button className="small secondary" onClick={() => setSelectedRideId(selectedRideId === ride.id ? "" : ride.id)}>{selectedRideId === ride.id ? "Fermer" : "Voir"}</button></td></tr>)}
+          </tbody></table></div>;
+        })()}
+        {selectedRide && <section className="ride-detail">
+          <div className="panel-heading"><div><h3>Course {selectedRide.id.slice(0, 8)}</h3><p>{selectedRide.status} · {formatDate(selectedRide.requested_at)}</p></div><button className="secondary" onClick={() => setSelectedRideId("")}>Fermer</button></div>
+          <div className="client-facts">
+            <div><span>Identifiant client</span><strong className="mono">{selectedRide.passenger_user_id}</strong></div>
+            <div><span>Chauffeur affecté</span><strong className="mono">{selectedRide.assigned_driver_profile_id || "Non affecté"}</strong></div>
+            <div><span>Véhicule affecté</span><strong className="mono">{selectedRide.assigned_vehicle_id || "Non affecté"}</strong></div>
+            <div><span>Prise en charge (GPS)</span><strong>{selectedRide.pickup_lat == null || selectedRide.pickup_lng == null ? "—" : `${selectedRide.pickup_lat.toFixed(5)}, ${selectedRide.pickup_lng.toFixed(5)}`}</strong></div>
+            <div><span>Destination (GPS)</span><strong>{selectedRide.destination_lat == null || selectedRide.destination_lng == null ? "—" : `${selectedRide.destination_lat.toFixed(5)}, ${selectedRide.destination_lng.toFixed(5)}`}</strong></div>
+            <div><span>Tarif estimé</span><strong>{selectedRide.fare_estimate_gmd == null ? "Non renseigné" : `${Number(selectedRide.fare_estimate_gmd).toFixed(0)} ${selectedRide.currency || "GMD"}`}</strong></div>
+          </div>
+          <h3>Dernière position GPS du chauffeur</h3>
+          {rideDetailLoading ? <p>Chargement…</p> : !rideLocation ? <p>Aucune position GPS disponible pour cette course.</p> : <p className="ride-location">{rideLocation.latitude.toFixed(5)}, {rideLocation.longitude.toFixed(5)} · actualisée {formatDate(rideLocation.recorded_at)}{rideLocation.accuracy_meters == null ? "" : ` · précision ${Math.round(rideLocation.accuracy_meters)} m`}</p>}
+          <h3>Chronologie de la course</h3>
+          {rideDetailLoading ? <p>Chargement…</p> : rideEvents.length === 0 ? <p>Aucun événement enregistré.</p> : <div className="ride-events">{rideEvents.map(event => <article key={event.id}><strong>{event.event_type}</strong><small>{formatDate(event.created_at)}</small>{event.event_data && Object.keys(event.event_data).length > 0 ? <pre>{JSON.stringify(event.event_data, null, 2)}</pre> : null}</article>)}</div>}
+        </section>}
+      </section>}
       {tab === "drivers" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des chauffeurs</h2><p>Examinez chaque demande avant de prendre une décision.</p></div></div>
         {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Actions</th></tr></thead><tbody>
           {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
