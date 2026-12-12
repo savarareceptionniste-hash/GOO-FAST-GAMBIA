@@ -11,6 +11,7 @@ type DriverRow = {
   id: string; user_id: string; approval_status: string; availability: string; created_at: string;
   profiles: { full_name: string | null; phone: string | null } | null;
 };
+type ClientRow = { id: string; full_name: string | null; phone: string | null; created_at: string };
 type VehicleRow = {
   id: string; driver_profile_id: string; category: string; make: string | null; model: string | null;
   registration_number: string; approval_status: string; created_at: string;
@@ -22,12 +23,12 @@ type AuditRow = {
 };
 type SimpleRow = Record<string, string | number | boolean | null>;
 type DashboardData = {
-  drivers: DriverRow[]; vehicles: VehicleRow[]; rides: SimpleRow[]; incidents: SimpleRow[];
+  clients: ClientRow[]; drivers: DriverRow[]; vehicles: VehicleRow[]; rides: SimpleRow[]; incidents: SimpleRow[];
   zones: SimpleRow[]; audit: AuditRow[];
-  counts: { drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
+  counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
 
-type Tab = "drivers" | "vehicles" | "audit";
+type Tab = "clients" | "drivers" | "vehicles" | "audit";
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -67,12 +68,14 @@ function App() {
         setIsAdmin(false); setData(null); return;
       }
       setIsAdmin(true);
-      const [drivers, vehicles, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
+      const [clients, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
+        supabase.from("profiles").select("id,full_name,phone,created_at").eq("account_role", "passenger").order("created_at", { ascending: false }).limit(200),
         supabase.from("driver_profiles").select("id,user_id,approval_status,availability,created_at,profiles!driver_profiles_user_id_fkey(full_name,phone)").order("created_at", { ascending: false }).limit(100),
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
         supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at").order("requested_at", { ascending: false }).limit(10),
         supabase.from("incident_reports").select("id,category,status,created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(8),
+        supabase.from("profiles").select("id", { count: "exact", head: true }).eq("account_role", "passenger"),
         supabase.from("driver_profiles").select("id", { count: "exact", head: true }),
         supabase.from("vehicles").select("id", { count: "exact", head: true }),
         supabase.from("rides").select("id", { count: "exact", head: true }),
@@ -80,15 +83,16 @@ function App() {
         supabase.from("service_zones").select("id", { count: "exact", head: true }),
         supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,previous_data,new_data,reason,created_at").order("created_at", { ascending: false }).limit(50)
       ]);
-      const firstError = [drivers, vehicles, rides, incidents, zones, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
+      const firstError = [clients, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
       if (firstError) throw firstError;
       setData({
+        clients: (clients.data ?? []) as ClientRow[],
         drivers: (drivers.data ?? []) as unknown as DriverRow[],
         vehicles: (vehicles.data ?? []) as unknown as VehicleRow[],
         rides: (rides.data ?? []) as SimpleRow[], incidents: (incidents.data ?? []) as SimpleRow[],
         zones: (zones.data ?? []) as SimpleRow[], audit: (audit.data ?? []) as unknown as AuditRow[],
         counts: {
-          drivers: driverCount.count ?? 0, vehicles: vehicleCount.count ?? 0,
+          clients: clientCount.count ?? 0, drivers: driverCount.count ?? 0, vehicles: vehicleCount.count ?? 0,
           rides: rideCount.count ?? 0, incidents: incidentCount.count ?? 0,
           zones: zoneCount.count ?? 0
         }
@@ -155,14 +159,20 @@ function App() {
     {error && <div className="error" role="alert">{error}</div>}{notice && <div className="notice" role="status">{notice}</div>}
     {!data ? <section className="panel">Chargement des données Supabase…</section> : <>
       <section className="stats">
-        <Stat label="Chauffeurs" value={data.counts.drivers} /><Stat label="Véhicules" value={data.counts.vehicles} />
+        <Stat label="Clients" value={data.counts.clients} /><Stat label="Chauffeurs" value={data.counts.drivers} /><Stat label="Véhicules" value={data.counts.vehicles} />
         <Stat label="Courses" value={data.counts.rides} /><Stat label="Incidents" value={data.counts.incidents} /><Stat label="Zones" value={data.counts.zones} />
       </section>
       <nav className="tabs" aria-label="Gestion administrative">
+        <button className={tab === "clients" ? "tab active" : "tab"} onClick={() => setTab("clients")}>Clients ({data.clients.length})</button>
         <button className={tab === "drivers" ? "tab active" : "tab"} onClick={() => setTab("drivers")}>Chauffeurs ({data.drivers.length})</button>
         <button className={tab === "vehicles" ? "tab active" : "tab"} onClick={() => setTab("vehicles")}>Véhicules ({data.vehicles.length})</button>
         <button className={tab === "audit" ? "tab active" : "tab"} onClick={() => setTab("audit")}>Journal d'audit ({data.audit.length})</button>
       </nav>
+      {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Comptes YOUGO enregistrés avec le rôle client.</p></div></div>
+        {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>Identifiant du compte</th></tr></thead><tbody>
+          {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td className="mono">{client.id}</td></tr>)}
+        </tbody></table></div>}
+      </section>}
       {tab === "drivers" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des chauffeurs</h2><p>Examinez chaque demande avant de prendre une décision.</p></div></div>
         {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Actions</th></tr></thead><tbody>
           {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
