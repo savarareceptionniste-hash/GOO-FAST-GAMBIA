@@ -20,7 +20,7 @@ type DriverDetail = {
   documents: DriverDocumentRow[];
   location: DriverLocationRow | null;
 };
-type ClientRow = { id: string; full_name: string | null; phone: string | null; created_at: string };
+type ClientRow = { id: string; full_name: string | null; phone: string | null; created_at: string; account_status: "active" | "suspended"; banned_until: string | null };
 type ClientRideRow = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string };
 type ClientTicketRow = { id: string; category: string; status: string; created_at: string; description: string };
 type ClientDetail = {
@@ -73,6 +73,8 @@ function App() {
   const [driverDetail, setDriverDetail] = useState<DriverDetail | null>(null);
   const [driverDetailLoading, setDriverDetailLoading] = useState(false);
   const [documentActionId, setDocumentActionId] = useState("");
+  const [clientAccountActionId, setClientAccountActionId] = useState("");
+  const [zoneStatusActionId, setZoneStatusActionId] = useState("");
   const [rideSearch, setRideSearch] = useState("");
   const [selectedRideId, setSelectedRideId] = useState("");
   const [rideEvents, setRideEvents] = useState<RideEventRow[]>([]);
@@ -103,8 +105,9 @@ function App() {
         setIsAdmin(false); setData(null); return;
       }
       setIsAdmin(true);
-      const [clients, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
+      const [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
         supabase.from("profiles").select("id,full_name,phone,created_at").eq("account_role", "passenger").order("created_at", { ascending: false }).limit(200),
+        supabase.rpc("admin_list_client_account_status"),
         supabase.from("driver_profiles").select("id,user_id,approval_status,availability,created_at,profiles!driver_profiles_user_id_fkey(full_name,phone)").order("created_at", { ascending: false }).limit(100),
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
         supabase.from("rides").select("id,passenger_user_id,assigned_driver_profile_id,assigned_vehicle_id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,pickup_lat,pickup_lng,destination_lat,destination_lng").order("requested_at", { ascending: false }).limit(100),
@@ -118,10 +121,13 @@ function App() {
         supabase.from("service_zones").select("id", { count: "exact", head: true }),
         supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,previous_data,new_data,reason,created_at").order("created_at", { ascending: false }).limit(50)
       ]);
-      const firstError = [clients, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
+      const firstError = [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
       if (firstError) throw firstError;
       setData({
-        clients: (clients.data ?? []) as ClientRow[],
+        clients: ((clients.data ?? []) as Omit<ClientRow, "account_status" | "banned_until">[]).map(client => {
+          const status = (clientStatuses.data ?? []).find((item: { user_id: string }) => item.user_id === client.id);
+          return { ...client, account_status: status?.account_status === "suspended" ? "suspended" as const : "active" as const, banned_until: status?.banned_until ?? null };
+        }),
         drivers: (drivers.data ?? []) as unknown as DriverRow[],
         vehicles: (vehicles.data ?? []) as unknown as VehicleRow[],
         rides: (rides.data ?? []) as RideRow[], incidents: (incidents.data ?? []) as SimpleRow[],
@@ -281,6 +287,47 @@ function App() {
     setSession(null); setData(null); setIsAdmin(null); setNotice("Vous êtes déconnecté.");
   }
 
+  async function changeClientAccountStatus(userId: string, action: "suspend" | "reactivate", label: string) {
+    if (!supabase || clientAccountActionId) return;
+    const verb = action === "suspend" ? "suspendre" : "réactiver";
+    if (!window.confirm(`Confirmer : ${verb} le compte client « ${label} » ? La connexion sera bloquée ou rétablie.`)) return;
+    const reason = window.prompt("Motif administratif (facultatif) :") ?? "";
+    setClientAccountActionId(userId); setError(""); setNotice("");
+    try {
+      const { data: result, error: invokeError } = await supabase.functions.invoke("yougo-admin-account", {
+        body: { user_id: userId, action, reason }
+      });
+      if (invokeError) throw invokeError;
+      if (!result?.success) throw new Error(result?.error || "La modification du compte a échoué.");
+      setNotice(result.changed === false ? "Le compte avait déjà ce statut." : `Compte client ${action === "suspend" ? "suspendu" : "réactivé"}.`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible de modifier ce compte client.");
+    } finally {
+      setClientAccountActionId("");
+    }
+  }
+
+  async function changeZoneStatus(zoneId: string, nextActive: boolean, label: string) {
+    if (!supabase || zoneStatusActionId) return;
+    const verb = nextActive ? "activer" : "désactiver";
+    if (!window.confirm(`Confirmer : ${verb} la zone « ${label} » ?`)) return;
+    const reason = window.prompt("Motif administratif (facultatif) :") ?? "";
+    setZoneStatusActionId(zoneId); setError(""); setNotice("");
+    try {
+      const { error: rpcError } = await supabase.rpc("admin_set_service_zone_status", {
+        p_zone_id: zoneId, p_is_active: nextActive, p_reason: reason
+      });
+      if (rpcError) throw rpcError;
+      setNotice(`Zone « ${label} » ${nextActive ? "activée" : "désactivée"} et décision enregistrée dans le journal d'audit.`);
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Impossible de modifier cette zone.");
+    } finally {
+      setZoneStatusActionId("");
+    }
+  }
+
   async function changeApproval(entityType: "driver_profile" | "vehicle", entityId: string, status: "approved" | "rejected" | "suspended", label: string) {
     if (!supabase || !session) return;
     const action = status === "approved" ? "approuver" : status === "rejected" ? "rejeter" : "suspendre";
@@ -331,8 +378,8 @@ function App() {
         <button className={tab === "zones" ? "tab active" : "tab"} onClick={() => setTab("zones")}>Zones ({data.counts.zones})</button>
       </nav>
       {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Consultez les informations autorisées, les courses et les signalements de chaque client.</p></div></div>
-        {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>Identifiant du compte</th><th>Dossier</th></tr></thead><tbody>
-          {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td className="mono">{client.id}</td><td><button className="small secondary" onClick={() => setSelectedClientId(selectedClientId === client.id ? "" : client.id)}>{selectedClientId === client.id ? "Fermer" : "Voir le dossier"}</button></td></tr>)}
+        {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>État du compte</th><th>Identifiant du compte</th><th>Dossier</th><th>Action</th></tr></thead><tbody>
+          {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td><Status value={client.account_status} /></td><td className="mono">{client.id}</td><td><button className="small secondary" onClick={() => setSelectedClientId(selectedClientId === client.id ? "" : client.id)}>{selectedClientId === client.id ? "Fermer" : "Voir le dossier"}</button></td><td><button className={client.account_status === "suspended" ? "small" : "small danger"} disabled={!!clientAccountActionId} onClick={() => void changeClientAccountStatus(client.id, client.account_status === "suspended" ? "reactivate" : "suspend", client.full_name || client.id.slice(0, 8))}>{clientAccountActionId === client.id ? "Enregistrement…" : client.account_status === "suspended" ? "Réactiver" : "Suspendre"}</button></td></tr>)}
         </tbody></table></div>}
         {selectedClientId && <section className="client-detail">
           <div className="panel-heading"><div><h2>Dossier client</h2><p className="mono">{selectedClientId}</p></div><button className="secondary" onClick={() => setSelectedClientId("")}>Fermer le dossier</button></div>
@@ -429,10 +476,10 @@ function App() {
         </tbody></table></div>}
       </section>}
       {tab === "zones" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Zones de service YOUGO</h2><p>Consultation des zones configurées et de leur état d’activation.</p></div></div>
-        {data.zones.length === 0 ? <p>Aucune zone configurée.</p> : <div className="table-wrap"><table><thead><tr><th>Nom de la zone</th><th>État</th><th>Créée le</th><th>Identifiant</th></tr></thead><tbody>
-          {data.zones.map(zone => <tr key={String(zone.id)}><td>{String(zone.name || "—")}</td><td><span className={zone.is_active ? "status good" : "status bad"}>{zone.is_active ? "Active" : "Inactive"}</span></td><td>{formatDate(String(zone.created_at))}</td><td className="mono">{String(zone.id)}</td></tr>)}
+        {data.zones.length === 0 ? <p>Aucune zone configurée.</p> : <div className="table-wrap"><table><thead><tr><th>Nom de la zone</th><th>État</th><th>Créée le</th><th>Identifiant</th><th>Action</th></tr></thead><tbody>
+          {data.zones.map(zone => <tr key={String(zone.id)}><td>{String(zone.name || "—")}</td><td><span className={zone.is_active ? "status good" : "status bad"}>{zone.is_active ? "Active" : "Inactive"}</span></td><td>{formatDate(String(zone.created_at))}</td><td className="mono">{String(zone.id)}</td><td><button className={zone.is_active ? "small danger" : "small"} disabled={!!zoneStatusActionId} onClick={() => void changeZoneStatus(String(zone.id), !Boolean(zone.is_active), String(zone.name || zone.id))}>{zoneStatusActionId === String(zone.id) ? "Enregistrement…" : zone.is_active ? "Désactiver" : "Activer"}</button></td></tr>)}
         </tbody></table></div>}
-        <p className="footnote">La modification ou l’activation des zones n’est pas encore disponible dans cette interface ; aucune configuration n’a été modifiée.</p>
+        <p className="footnote">Toute activation ou désactivation exige une confirmation, un motif facultatif et crée une entrée dans le journal d’audit.</p>
       </section>}
       <section className="grid secondary-panels">
         <DataPanel title="Incidents récents" rows={data.incidents} fields={["category", "status", "created_at"]} />
