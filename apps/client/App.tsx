@@ -55,6 +55,17 @@ const ENGLISH: Record<string, string> = {
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
   "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The status updates automatically. The driver's live location is not available in this version yet.",
   "Mes dernières courses": "My recent rides", "Aucune course pour le moment.": "No rides yet.",
+  "Rechercher une course (référence, statut, véhicule)": "Search rides (reference, status, vehicle)",
+  "Date de début (AAAA-MM-JJ)": "Start date (YYYY-MM-DD)",
+  "Date de fin (AAAA-MM-JJ)": "End date (YYYY-MM-DD)",
+  "Tous les statuts": "All statuses",
+  "Terminées": "Completed",
+  "Annulées": "Cancelled",
+  "En cours": "In progress",
+  "Résultats": "Results",
+  "Aucune course ne correspond à ces filtres.": "No rides match these filters.",
+  "Effacer les filtres": "Clear filters",
+  "Actualiser l’historique": "Refresh history",
   "Historique de mes courses": "My ride history", "Chargement de votre historique…": "Loading your ride history…",
   "Aucune course enregistrée.": "No rides recorded.", "Voir les détails": "View details", "Masquer les détails": "Hide details",
   "Point de prise en charge": "Pickup location", "Destination": "Destination", "Tarif estimé": "Estimated fare",
@@ -345,12 +356,30 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [receiptBusyRideId, setReceiptBusyRideId] = useState<string | null>(null);
   const [expandedHistoryRideId, setExpandedHistoryRideId] = useState<string | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyStartDate, setHistoryStartDate] = useState("");
+  const [historyEndDate, setHistoryEndDate] = useState("");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<"all" | "completed" | "cancelled" | "active">("all");
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [historyAddresses, setHistoryAddresses] = useState<Record<string, { pickup: string; destination: string }>>({});
   const [historyReceiptData, setHistoryReceiptData] = useState<Record<string, { events: RideEvent[]; driver: { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null } | null }>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const searchPulse = useRef(new Animated.Value(0.94)).current;
   const activeRide = rides.find(ride => ACTIVE_RIDE_STATUSES.includes(ride.status));
+  const filteredHistoryRides = historyRides.filter(ride => {
+    const query = historySearch.trim().toLowerCase();
+    const matchesSearch = !query || [ride.id, ride.status, ride.vehicle_category, rideStatusLabel(ride.status, language)]
+      .some(value => String(value ?? "").toLowerCase().includes(query));
+    const rideDate = ride.created_at.slice(0, 10);
+    const matchesStart = !historyStartDate || rideDate >= historyStartDate;
+    const matchesEnd = !historyEndDate || rideDate <= historyEndDate;
+    const matchesStatus = historyStatusFilter === "all" ||
+      (historyStatusFilter === "completed" && ride.status === "completed") ||
+      (historyStatusFilter === "cancelled" && ride.status.startsWith("cancelled")) ||
+      (historyStatusFilter === "active" && ["requested", "searching", "offered", "assigned", "driver_arriving", "arrived", "in_progress"].includes(ride.status));
+    return matchesSearch && matchesStart && matchesEnd && matchesStatus;
+  });
 
   useEffect(() => {
     const pulse = Animated.loop(Animated.sequence([
@@ -417,7 +446,7 @@ export default function App() {
       })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [menuSection, session, accountRole, language]);
+  }, [menuSection, session, accountRole, language, historyRefreshKey]);
 
   useEffect(() => {
     if (menuSection !== "Assistance" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
@@ -1217,9 +1246,24 @@ export default function App() {
                 {menuSection === "Historique" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Historique de mes courses")}</Text>
+                    <TextInput style={styles.input} value={historySearch} onChangeText={setHistorySearch} placeholder={t(language, "Rechercher une course (référence, statut, véhicule)")} autoCapitalize="none" />
+                    <TextInput style={styles.input} value={historyStartDate} onChangeText={setHistoryStartDate} placeholder={t(language, "Date de début (AAAA-MM-JJ)")} />
+                    <TextInput style={styles.input} value={historyEndDate} onChangeText={setHistoryEndDate} placeholder={t(language, "Date de fin (AAAA-MM-JJ)")} />
+                    <Text style={styles.label}>{t(language, "Statut")}</Text>
+                    {([
+                      ["all", "Tous les statuts"], ["completed", "Terminées"], ["cancelled", "Annulées"], ["active", "En cours"]
+                    ] as const).map(([value, label]) => (
+                      <Action key={value} label={(historyStatusFilter === value ? "✓ " : "") + t(language, label)} onPress={() => setHistoryStatusFilter(value)} secondary={historyStatusFilter !== value} />
+                    ))}
+                    <View style={styles.row}>
+                      <Action label={t(language, "Effacer les filtres")} onPress={() => { setHistorySearch(""); setHistoryStartDate(""); setHistoryEndDate(""); setHistoryStatusFilter("all"); }} secondary />
+                      <Action label={t(language, "Actualiser l’historique")} onPress={() => setHistoryRefreshKey(value => value + 1)} disabled={historyLoading} />
+                    </View>
+                    <Text style={styles.hint}>{t(language, "Résultats")}: {filteredHistoryRides.length} / {historyRides.length}</Text>
                     {historyLoading ? <ActivityIndicator style={{ marginVertical: 18 }} color="#F5A623" /> : null}
                     {!historyLoading && historyRides.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune course enregistrée.")}</Text> : null}
-                    {historyRides.map(ride => (
+                    {!historyLoading && historyRides.length > 0 && filteredHistoryRides.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune course ne correspond à ces filtres.")}</Text> : null}
+                    {filteredHistoryRides.map(ride => (
                       <View key={ride.id} style={styles.historyRide}>
                         <View style={styles.historyRideTop}>
                           <View style={{ flex: 1 }}>
