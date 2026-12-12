@@ -16,6 +16,9 @@ const ENGLISH: Record<string, string> = {
   "Paramètres": "Settings", "Langue de l’application": "App language",
   "Choisissez la langue de YOUGO Client.": "Choose the language for YOUGO Client.",
   "Compte": "Account", "Non connecté": "Not signed in", "À propos": "About",
+  "Mon profil": "My profile", "Modifier mes informations": "Edit my information", "Enregistrer": "Save", "Annuler": "Cancel",
+  "Date de naissance": "Date of birth", "Adresse": "Address", "Profil actualisé.": "Profile updated.",
+  "Impossible de charger le profil.": "Could not load profile.", "Impossible d’enregistrer le profil.": "Could not save profile.",
   "Retour à l’accueil": "Back to home", "Se déconnecter": "Sign out",
   "Créer mon compte YOUGO": "Create your YOUGO account", "Me connecter": "Sign in",
   "Nom complet": "Full name",
@@ -100,6 +103,13 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
   const [showSettings, setShowSettings] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileFullName, setProfileFullName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileDob, setProfileDob] = useState("");
+  const [profileAddress, setProfileAddress] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -130,25 +140,33 @@ export default function App() {
   }
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); })
-      .catch(() => setReady(true));
+    supabase.auth.getSession().then(
+      ({ data }) => { setSession(data.session); setReady(true); },
+      () => setReady(true)
+    );
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => data.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (!session) { setAccountRole(null); setRides([]); setRideEvents([]); return; }
+    if (!session) { setAccountRole(null); setRides([]); setRideEvents([]); setShowProfile(false); return; }
     let active = true;
     setAccountRole(null);
     setRoleLoading(true);
     supabase.from("profiles").select("account_role").eq("id", session.user.id).single()
-      .then(({ data, error }) => {
-        if (!active) return;
-        const role = data?.account_role;
-        setAccountRole(!error && (role === "admin" || role === "passenger" || role === "driver") ? role : null);
-      })
-      .catch(() => { if (active) setAccountRole(null); })
-      .finally(() => { if (active) setRoleLoading(false); });
+      .then(
+        ({ data, error }) => {
+          if (!active) return;
+          const role = data?.account_role;
+          setAccountRole(!error && (role === "admin" || role === "passenger" || role === "driver") ? role : null);
+          setRoleLoading(false);
+        },
+        () => {
+          if (!active) return;
+          setAccountRole(null);
+          setRoleLoading(false);
+        }
+      );
     return () => { active = false; };
   }, [session]);
 
@@ -176,6 +194,56 @@ export default function App() {
     const timer = setInterval(() => { void load(); }, 6000);
     return () => { active = false; clearInterval(timer); };
   }, [session, accountRole]);
+
+  useEffect(() => {
+    if (!session || !showProfile) return;
+    let active = true;
+    setProfileLoading(true);
+    supabase.from("profiles").select("full_name,phone,date_of_birth,address").eq("id", session.user.id).single()
+      .then(
+        ({ data, error }) => {
+          if (!active) return;
+          if (error || !data) {
+            Alert.alert(t(language, "Mon profil"), t(language, "Impossible de charger le profil."));
+            setProfileLoading(false);
+            return;
+          }
+          setProfileFullName(data.full_name ?? "");
+          setProfilePhone(data.phone ?? "");
+          setProfileDob(data.date_of_birth ?? "");
+          setProfileAddress(data.address ?? "");
+          setProfileLoading(false);
+        },
+        () => {
+          if (!active) return;
+          Alert.alert(t(language, "Mon profil"), t(language, "Impossible de charger le profil."));
+          setProfileLoading(false);
+        }
+      );
+    return () => { active = false; };
+  }, [session, showProfile, language]);
+
+  async function saveProfile() {
+    if (!session) return;
+    if (!profileFullName.trim()) { Alert.alert(t(language, "Mon profil"), t(language, "Saisissez votre nom complet.")); return; }
+    if (profileDob.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(profileDob.trim())) {
+      Alert.alert(t(language, "Date de naissance"), "Utilisez le format AAAA-MM-JJ (ex. 1995-06-15)."); return;
+    }
+    setProfileSaving(true);
+    try {
+      const { data, error } = await supabase.from("profiles").update({
+        full_name: profileFullName.trim(), phone: profilePhone.trim() || null,
+        date_of_birth: profileDob.trim() || null, address: profileAddress.trim() || null
+      }).eq("id", session.user.id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error(t(language, "Impossible d’enregistrer le profil."));
+      setMessage(t(language, "Profil actualisé."));
+      Alert.alert(t(language, "Mon profil"), t(language, "Profil actualisé."));
+      setShowProfile(false);
+    } catch (e) {
+      Alert.alert(t(language, "Mon profil"), e instanceof Error ? e.message : t(language, "Impossible d’enregistrer le profil."));
+    } finally { setProfileSaving(false); }
+  }
 
   async function openOperations() {
     try { await Linking.openURL("https://yougo-operations.vercel.app/"); }
@@ -258,7 +326,25 @@ export default function App() {
           <Text style={styles.settingsLinkText}>⚙ {t(language, "Paramètres")}</Text>
         </TouchableOpacity>
 
-        {showSettings ? (
+        {showProfile && session ? (
+          <View style={styles.panel}>
+            <Text style={styles.section}>{t(language, "Mon profil")}</Text>
+            <Text style={styles.label}>{t(language, "Adresse e-mail")}</Text>
+            <Text style={styles.hint}>{session.user.email || "—"}</Text>
+            {profileLoading ? <ActivityIndicator color="#F5A623" /> : <>
+              <Text style={styles.label}>{t(language, "Nom complet")}</Text>
+              <TextInput style={styles.input} value={profileFullName} onChangeText={setProfileFullName} placeholder={t(language, "Nom complet")} editable={!profileSaving} />
+              <Text style={styles.label}>{t(language, "Numéro de téléphone")}</Text>
+              <TextInput style={styles.input} value={profilePhone} onChangeText={setProfilePhone} placeholder="+220XXXXXXXX" keyboardType="phone-pad" editable={!profileSaving} />
+              <Text style={styles.label}>{t(language, "Date de naissance")}</Text>
+              <TextInput style={styles.input} value={profileDob} onChangeText={setProfileDob} placeholder="AAAA-MM-JJ" editable={!profileSaving} />
+              <Text style={styles.label}>{t(language, "Adresse")}</Text>
+              <TextInput style={styles.input} value={profileAddress} onChangeText={setProfileAddress} placeholder={t(language, "Adresse")} editable={!profileSaving} />
+              <Action label={t(language, "Enregistrer")} onPress={saveProfile} disabled={profileSaving} />
+            </>}
+            <Action label={t(language, "Annuler")} onPress={() => setShowProfile(false)} secondary disabled={profileSaving} />
+          </View>
+        ) : showSettings ? (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Paramètres")}</Text>
             <Text style={styles.label}>{t(language, "Langue de l’application")}</Text>
@@ -297,12 +383,14 @@ export default function App() {
             <Text style={styles.hint}>{session.user.email || t(language, "Compte")}</Text>
             <Text style={styles.label}>{t(language, "Rôle du compte")}</Text>
             <Text style={styles.rideStatus}>{t(language, "ADMINISTRATEUR")}</Text>
+            <Action label={t(language, "Mon profil")} onPress={() => setShowProfile(true)} secondary />
             <Action label={t(language, "Ouvrir YOUGO Operations")} onPress={openOperations} />
             <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
           </View>
         ) : accountRole === "passenger" ? <>
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
           <View style={styles.panel}>
+            <Action label={t(language, "Mon profil")} onPress={() => setShowProfile(true)} secondary />
             <Text style={styles.section}>{t(language, "Commander une course")}</Text>
             <Text style={styles.label}>{t(language, "Type de véhicule")}</Text>
             <View style={styles.row}>
