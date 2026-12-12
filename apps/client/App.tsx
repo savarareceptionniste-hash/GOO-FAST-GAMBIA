@@ -144,6 +144,8 @@ const ENGLISH: Record<string, string> = {
   "Posséder un téléphone compatible et pouvoir suivre les consignes de sécurité YOUGO.": "Have a compatible phone and be able to follow YOUGO safety instructions.",
   "Cette liste est indicative. Les critères officiels et les documents exigés seront confirmés par YOUGO avant toute inscription.": "This list is indicative. YOUGO will confirm official criteria and required documents before registration.",
   "Formulaire de candidature": "Application form",
+  "Permis de conduire": "Driving licence",
+  "En cours / à confirmer": "Pending / to be confirmed",
   "Téléphone": "Phone",
   "Ville": "City",
   "Informations sur le véhicule": "Vehicle information",
