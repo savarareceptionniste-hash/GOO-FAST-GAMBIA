@@ -28,6 +28,7 @@ const ENGLISH: Record<string, string> = {
   "Favoris en premier": "Favorites first",
   "Enregistrez et retrouvez vos lieux favoris.": "Save and quickly find your favorite places.",
   "Informations personnelles": "Personal information",
+  "Modifier": "Edit",
   "Modifier mes informations": "Edit my information",
   "Téléphone": "Phone",
   "Adresse": "Address",
