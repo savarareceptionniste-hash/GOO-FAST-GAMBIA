@@ -18,6 +18,13 @@ type AccountRole = "admin" | "passenger" | "driver";
 const ENGLISH: Record<string, string> = {
   "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
   "Votre trajet commence ici": "Your ride starts here",
+  "Ouvrir le trajet dans Google Maps": "Open route in Google Maps",
+  "Appeler le chauffeur": "Call the driver",
+  "Coordonnées du trajet indisponibles.": "Ride coordinates are unavailable.",
+  "Numéro du chauffeur indisponible.": "Driver phone number is unavailable.",
+  "Impossible d’ouvrir l’application téléphone.": "Could not open the phone app.",
+  "Détails du trajet": "Ride details",
+  "Actions rapides": "Quick actions",
   "Modifier": "Edit",
   "Mettre à jour cette adresse": "Update this address",
   "Annuler la modification": "Cancel editing",
@@ -838,6 +845,29 @@ export default function App() {
     }
   }
 
+  async function openRideRoute(ride: Ride) {
+    const values = [ride.pickup_lat, ride.pickup_lng, ride.destination_lat, ride.destination_lng].map(Number);
+    if (!values.every(Number.isFinite)) {
+      Alert.alert(t(language, "Trajet"), t(language, "Coordonnées du trajet indisponibles."));
+      return;
+    }
+    const [pickupLat, pickupLng, destinationLat, destinationLng] = values;
+    const url = "https://www.google.com/maps/dir/?api=1&origin=" + pickupLat + "," + pickupLng +
+      "&destination=" + destinationLat + "," + destinationLng + "&travelmode=driving";
+    try { await Linking.openURL(url); }
+    catch { Alert.alert(t(language, "Trajet"), t(language, "Impossible d’ouvrir l’application téléphone.")); }
+  }
+
+  async function callRideDriver(ride: Ride) {
+    const phone = historyReceiptData[ride.id]?.driver?.driverPhone;
+    if (!phone) {
+      Alert.alert(t(language, "Informations du chauffeur"), t(language, "Numéro du chauffeur indisponible."));
+      return;
+    }
+    try { await Linking.openURL("tel:" + phone.replace(/[^0-9+]/g, "")); }
+    catch { Alert.alert(t(language, "Informations du chauffeur"), t(language, "Impossible d’ouvrir l’application téléphone.")); }
+  }
+
   async function shareRideReceiptPdf(ride: Ride) {
     if (receiptBusyRideId) return;
     setReceiptBusyRideId(ride.id);
@@ -1474,6 +1504,12 @@ export default function App() {
                         {expandedHistoryRideId === ride.id ? (
                           <View style={styles.historyDetails}>
                             <View style={styles.receiptDivider} />
+                            <Text style={styles.receiptTitle}>{t(language, "Détails du trajet")}</Text>
+                            <Text style={styles.label}>{t(language, "Actions rapides")}</Text>
+                            <Action label={t(language, "Ouvrir le trajet dans Google Maps")} onPress={() => openRideRoute(ride)} secondary />
+                            {historyReceiptData[ride.id]?.driver?.driverPhone ? (
+                              <Action label={t(language, "Appeler le chauffeur")} onPress={() => callRideDriver(ride)} secondary />
+                            ) : null}
                             <Text style={styles.receiptTitle}>{t(language, "Reçu de course")}</Text>
                             <Text style={styles.label}>{t(language, "Référence : ")}{ride.id}</Text>
                             <Text style={styles.hint}>{t(language, "Date de la course")}: {new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
