@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, Alert, Animated, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
@@ -61,6 +63,9 @@ const ENGLISH: Record<string, string> = {
   "Heure de fin": "Completion time", "Cette course n’a pas de tarif enregistré.": "No fare is recorded for this ride.",
   "Statut": "Status", "Référence : ": "Reference: ", "Immatriculation": "Registration number",
   "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.": "Estimate only — this receipt is not proof of payment.",
+  "Télécharger / partager le PDF": "Download / share PDF", "Préparation du reçu PDF…": "Preparing PDF receipt…",
+  "Le partage de fichiers n’est pas disponible sur cet appareil.": "File sharing is not available on this device.",
+  "Impossible de créer le reçu PDF. Réessayez.": "Could not create the PDF receipt. Please try again.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
   "Demande enregistrée, mais aucun chauffeur admissible n’est disponible pour le moment.": "Request saved, but no eligible driver is available right now.",
   "Demande envoyée. Recherche d’un chauffeur en cours.": "Request sent. Searching for a driver.",
@@ -87,6 +92,7 @@ const ENGLISH: Record<string, string> = {
   "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app."
 };
 function t(language: Language, french: string) { return language === "fr" ? french : (ENGLISH[french] ?? french); }
+function escapeHtml(value: unknown) { return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\'/g, "&#39;"); }
 
 const ACTIVE_RIDE_STATUSES = ["requested", "searching", "offered", "assigned", "driver_arriving", "arrived", "in_progress", "incident_review"];
 
@@ -153,6 +159,7 @@ export default function App() {
   const [rideTracking, setRideTracking] = useState<RideTracking | null>(null);
   const [historyRides, setHistoryRides] = useState<Ride[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [receiptBusyRideId, setReceiptBusyRideId] = useState<string | null>(null);
   const [expandedHistoryRideId, setExpandedHistoryRideId] = useState<string | null>(null);
   const [historyAddresses, setHistoryAddresses] = useState<Record<string, { pickup: string; destination: string }>>({});
   const [historyReceiptData, setHistoryReceiptData] = useState<Record<string, { events: RideEvent[]; driver: { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null } | null }>>({});
@@ -267,6 +274,82 @@ export default function App() {
       }));
     } catch {
       setHistoryAddresses(current => ({ ...current, [ride.id]: { pickup: t(language, "Adresse non disponible"), destination: t(language, "Adresse non disponible") } }));
+    }
+  }
+
+  async function shareRideReceiptPdf(ride: Ride) {
+    if (receiptBusyRideId) return;
+    setReceiptBusyRideId(ride.id);
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert(t(language, "Reçu de course"), t(language, "Le partage de fichiers n’est pas disponible sur cet appareil."));
+        return;
+      }
+      let addresses = historyAddresses[ride.id];
+      if (!addresses) {
+        const [pickup, destination] = await Promise.all([
+          Location.reverseGeocodeAsync({ latitude: Number(ride.pickup_lat), longitude: Number(ride.pickup_lng) }),
+          Location.reverseGeocodeAsync({ latitude: Number(ride.destination_lat), longitude: Number(ride.destination_lng) })
+        ]);
+        const formatPlace = (place: Location.LocationGeocodedAddress | undefined) =>
+          place ? [place.name, place.street, place.district, place.city, place.region].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ") : "";
+        addresses = {
+          pickup: formatPlace(pickup[0]) || t(language, "Adresse non disponible"),
+          destination: formatPlace(destination[0]) || t(language, "Adresse non disponible")
+        };
+        setHistoryAddresses(current => ({ ...current, [ride.id]: addresses! }));
+      }
+      const receiptData = historyReceiptData[ride.id];
+      const driver = receiptData?.driver;
+      const events = receiptData?.events ?? [];
+      const locale = language === "fr" ? "fr-FR" : "en-GB";
+      const fareText = ride.fare_estimate_gmd == null ? "—" : `${Number(ride.fare_estimate_gmd).toLocaleString(locale)} ${ride.currency ?? "GMD"}`;
+      const vehicleText = [driver?.vehicleMake, driver?.vehicleModel].filter(Boolean).join(" ") ||
+        (ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : t(language, "Voiture"));
+      const eventRows = events.map(event =>
+        `<tr><td>${escapeHtml(eventLabel(event.event_type, language))}</td><td>${escapeHtml(new Date(event.created_at).toLocaleString(locale))}</td></tr>`
+      ).join("");
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+        body{font-family:Arial,sans-serif;color:#172033;padding:28px;font-size:12px}
+        .brand{font-size:25px;font-weight:800;letter-spacing:2px;color:#b87512}
+        .muted{color:#667085}.panel{background:#f7f8fa;padding:14px;border-radius:10px;margin:12px 0}
+        h1{font-size:20px;margin:8px 0 18px}h2{font-size:14px;margin:18px 0 10px}
+        .row{margin:9px 0}.label{font-size:10px;text-transform:uppercase;color:#667085;margin-bottom:3px}
+        .value{font-size:13px;font-weight:600}table{width:100%;border-collapse:collapse;margin-top:8px}
+        td{padding:7px 4px;border-bottom:1px solid #eaecf0;font-size:10px;vertical-align:top}
+        .fare{font-size:22px;font-weight:800;color:#9a5b08}.foot{margin-top:24px;font-size:10px;color:#667085}
+        </style></head><body>
+        <div class="brand">YOUGO</div><div class="muted">Goo Fast Gambia</div>
+        <h1>${escapeHtml(t(language, "Reçu de course"))}</h1>
+        <div class="panel">
+          <div class="row"><div class="label">${escapeHtml(t(language, "Référence : "))}</div><div class="value">${escapeHtml(ride.id)}</div></div>
+          <div class="row"><div class="label">${escapeHtml(t(language, "Date de la course"))}</div><div class="value">${escapeHtml(new Date(ride.created_at).toLocaleString(locale))}</div></div>
+          <div class="row"><div class="label">${escapeHtml(t(language, "Heure de fin"))}</div><div class="value">${escapeHtml(ride.completed_at ? new Date(ride.completed_at).toLocaleString(locale) : "—")}</div></div>
+          <div class="row"><div class="label">${escapeHtml(t(language, "Statut"))}</div><div class="value">${escapeHtml(rideStatusLabel(ride.status, language))}</div></div>
+        </div>
+        <h2>${escapeHtml(t(language, "Trajet"))}</h2>
+        <div class="row"><div class="label">${escapeHtml(t(language, "Point de prise en charge"))}</div><div class="value">${escapeHtml(addresses.pickup)}</div></div>
+        <div class="row"><div class="label">${escapeHtml(t(language, "Destination"))}</div><div class="value">${escapeHtml(addresses.destination)}</div></div>
+        <h2>${escapeHtml(t(language, "Informations du chauffeur"))}</h2>
+        <div class="row"><div class="value">${escapeHtml(driver?.driverName ?? t(language, "Chauffeur non renseigné"))}</div></div>
+        ${driver?.driverPhone ? `<div class="row">${escapeHtml(driver.driverPhone)}</div>` : ""}
+        <div class="row">${escapeHtml(vehicleText)}</div>
+        ${driver?.registrationNumber ? `<div class="row">${escapeHtml(t(language, "Immatriculation"))}: ${escapeHtml(driver.registrationNumber)}</div>` : ""}
+        <div class="panel"><div class="label">${escapeHtml(t(language, "Tarif estimé"))}</div><div class="fare">${escapeHtml(fareText)}</div></div>
+        <div class="muted">${escapeHtml(t(language, "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement."))}</div>
+        <h2>${escapeHtml(t(language, "Événements de la course"))}</h2>
+        <table>${eventRows || `<tr><td>${escapeHtml(t(language, "Aucun événement enregistré."))}</td></tr>`}</table>
+        <div class="foot">YOUGO · Goo Fast Gambia</div></body></html>`;
+      const file = await Print.printToFileAsync({ html, width: 612, height: 792 });
+      await Sharing.shareAsync(file.uri, {
+        mimeType: "application/pdf",
+        dialogTitle: `${t(language, "Reçu de course")} YOUGO ${ride.id.slice(0, 8)}`,
+        UTI: "com.adobe.pdf"
+      });
+    } catch (error) {
+      Alert.alert(t(language, "Reçu de course"), error instanceof Error ? error.message : t(language, "Impossible de créer le reçu PDF. Réessayez."));
+    } finally {
+      setReceiptBusyRideId(null);
     }
   }
 
@@ -504,6 +587,7 @@ export default function App() {
                             <Text style={styles.label}>{t(language, "Tarif estimé")}</Text>
                             {ride.fare_estimate_gmd == null ? <Text style={styles.hint}>{t(language, "Cette course n’a pas de tarif enregistré.")}</Text> : <Text style={styles.historyFare}>{Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} {ride.currency ?? "GMD"}</Text>}
                             <Text style={styles.hint}>{t(language, "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.")}</Text>
+                            <Action label={receiptBusyRideId === ride.id ? t(language, "Préparation du reçu PDF…") : t(language, "Télécharger / partager le PDF")} onPress={() => shareRideReceiptPdf(ride)} disabled={receiptBusyRideId !== null} />
                             <View style={styles.receiptDivider} />
                             <Text style={styles.label}>{t(language, "Événements de la course")}</Text>
                             {(historyReceiptData[ride.id]?.events ?? []).map(event => <Text key={event.id} style={styles.hint}>• {eventLabel(event.event_type, language)} · {new Date(event.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>)}
