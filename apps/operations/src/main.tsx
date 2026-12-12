@@ -428,7 +428,6 @@ function App() {
         </tbody></table></div>}
       </section>}
       <section className="grid secondary-panels">
-        <DataPanel title="Courses récentes" rows={data.rides} fields={["status", "vehicle_category", "fare_estimate_gmd", "currency", "requested_at"]} />
         <DataPanel title="Incidents récents" rows={data.incidents} fields={["category", "status", "created_at"]} />
         <DataPanel title="Zones de service" rows={data.zones} fields={["name", "is_active"]} />
       </section>
