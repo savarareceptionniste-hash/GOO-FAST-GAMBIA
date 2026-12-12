@@ -340,6 +340,7 @@ export default function App() {
         ) : roleLoading ? (
           <View style={styles.panel}><ActivityIndicator color="#F5A623" /><Text style={styles.hint}>Vérification du profil...</Text></View>
         ) : accountRole === "passenger" || accountRole === "admin" ? (
+          <>
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Commander une course")}</Text>
@@ -386,6 +387,7 @@ export default function App() {
               </View>
             )}
           </View>
+          </>
         ) : (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Profil non reconnu")}</Text>
