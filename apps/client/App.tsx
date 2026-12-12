@@ -50,6 +50,7 @@ const ENGLISH: Record<string, string> = {
   "Demande impossible": "Request failed", "Une erreur est survenue.": "Something went wrong.",
   "La langue ne peut pas être enregistrée sur cet appareil.": "The language could not be saved on this device.",
   "Espace administrateur": "Administrator area", "Profil ADMIN": "ADMIN PROFILE",
+  "Utiliser YOUGO comme client": "Use YOUGO as a customer", "Mode client": "Customer mode", "Retour à l’espace administrateur": "Back to administrator area",
   "Tu es connecté avec un compte administrateur YOUGO.": "You are signed in with a YOUGO administrator account.",
   "Rôle du compte": "Account role", "ADMINISTRATEUR": "ADMINISTRATOR",
   "Ouvrir YOUGO Operations": "Open YOUGO Operations",
@@ -96,6 +97,7 @@ function eventLabel(event: string, language: Language) {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [accountRole, setAccountRole] = useState<AccountRole | null>(null);
+  const [adminClientMode, setAdminClientMode] = useState(false);
   const [roleLoading, setRoleLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
@@ -153,7 +155,7 @@ export default function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || accountRole !== "passenger") { setRides([]); setRideEvents([]); return; }
+    if (!session || !(accountRole === "passenger" || (accountRole === "admin" && adminClientMode))) { setRides([]); setRideEvents([]); return; }
     let active = true;
     const load = async () => {
       const { data, error } = await supabase.from("rides")
@@ -175,7 +177,7 @@ export default function App() {
     void load();
     const timer = setInterval(() => { void load(); }, 6000);
     return () => { active = false; clearInterval(timer); };
-  }, [session, accountRole]);
+  }, [session, accountRole, adminClientMode]);
 
   async function openOperations() {
     try { await Linking.openURL("https://yougo-operations.vercel.app/"); }
@@ -288,7 +290,7 @@ export default function App() {
           </View>
         ) : roleLoading ? (
           <View style={styles.panel}><ActivityIndicator color="#F5A623" /><Text style={styles.hint}>Vérification du profil...</Text></View>
-        ) : accountRole === "admin" ? (
+        ) : accountRole === "admin" && !adminClientMode ? (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Espace administrateur")}</Text>
             <Text style={styles.rideStatus}>{t(language, "Profil ADMIN")}</Text>
@@ -298,9 +300,17 @@ export default function App() {
             <Text style={styles.label}>{t(language, "Rôle du compte")}</Text>
             <Text style={styles.rideStatus}>{t(language, "ADMINISTRATEUR")}</Text>
             <Action label={t(language, "Ouvrir YOUGO Operations")} onPress={openOperations} />
+            <Action label={t(language, "Utiliser YOUGO comme client")} onPress={() => setAdminClientMode(true)} />
             <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
           </View>
-        ) : accountRole === "passenger" ? <>
+        ) : accountRole === "passenger" || (accountRole === "admin" && adminClientMode) ? <>
+          {accountRole === "admin" && adminClientMode ? (
+            <View style={styles.panel}>
+              <Text style={styles.section}>{t(language, "Mode client")}</Text>
+              <Text style={styles.hint}>{t(language, "Tu utilises YOUGO comme un client avec ton compte administrateur.")}</Text>
+              <Action label={t(language, "Retour à l’espace administrateur")} onPress={() => setAdminClientMode(false)} secondary />
+            </View>
+          ) : null}
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Commander une course")}</Text>
