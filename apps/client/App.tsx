@@ -420,7 +420,7 @@ export default function App() {
         t(language, "Informations sur le véhicule") + ": " + (driverVehicleDetails.trim() || t(language, "Non renseigné")),
         t(language, "Permis de conduire") + ": " + t(language, driverLicenseStatus === "yes" ? "Oui" : driverLicenseStatus === "no" ? "Non" : "En cours / à confirmer"),
         t(language, "Expérience de conduite") + ": " + (driverExperience.trim() || t(language, "Non renseignée"))
-      ].join("\\n");
+      ].join("\n");
       const result = await Share.share({ title: t(language, "Candidature conducteur YOUGO"), message });
       if (result.action === Share.sharedAction) {
         Alert.alert(t(language, "Candidature préparée"), t(language, "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO."));
