@@ -3,10 +3,10 @@ import "react-native-url-polyfill/auto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient, processLock } from "@supabase/supabase-js";
 
-// Public client key only. Never place a service-role or secret key in a mobile app.
+// Public anon key only. Never place a service-role or secret key in a mobile app.
 export const supabase = createClient(
   "https://gxsxzjgougzgstoldqgl.supabase.co",
-  "sb_publishable_U0tvQqS2eu5ZSuPNG3e2w_YG50tqo5",
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd4c3h6amdvdWd6Z3N0b2xkcWdsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4OTg4MTYsImV4cCI6MjExMjQ3NDgxNn0.LGRi-Dvz7je4lsGlqWWT0rBn4hNEuGPFCWOUW87fgHE",
   {
     auth: {
       ...(Platform.OS !== "web" ? { storage: AsyncStorage } : {}),
