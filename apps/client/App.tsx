@@ -357,6 +357,12 @@ export default function App() {
   const [supportRideId, setSupportRideId] = useState("");
   const [supportIssueType, setSupportIssueType] = useState("Problème avec le chauffeur");
   const [supportDescription, setSupportDescription] = useState("");
+  const [supportTickets, setSupportTickets] = useState<Array<{id:string;ride_id:string|null;category:string;description:string;status:string;created_at:string}>>([]);
+  const [supportSelectedTicketId, setSupportSelectedTicketId] = useState("");
+  const [supportMessages, setSupportMessages] = useState<Array<{id:string;author_role:string;message:string;created_at:string}>>([]);
+  const [supportReply, setSupportReply] = useState("");
+  const [supportReplyBusy, setSupportReplyBusy] = useState(false);
+  const [supportHistoryLoading, setSupportHistoryLoading] = useState(false);
   const [mapIssueType, setMapIssueType] = useState<"Adresse incorrecte" | "Lieu manquant" | "Erreur de localisation">("Adresse incorrecte");
   const [mapPlaceName, setMapPlaceName] = useState("");
   const [mapAddress, setMapAddress] = useState("");
@@ -647,35 +653,77 @@ export default function App() {
     }
   }
 
+  async function loadSupportTickets() {
+    if (!session) return;
+    setSupportHistoryLoading(true);
+    try {
+      const { data, error } = await supabase.from("incident_reports").select("id,ride_id,category,description,status,created_at")
+        .eq("reporter_user_id", session.user.id).order("created_at", { ascending: false }).limit(50);
+      if (error) throw error;
+      const rows = (data ?? []) as Array<{id:string;ride_id:string|null;category:string;description:string;status:string;created_at:string}>;
+      setSupportTickets(rows);
+      if (supportSelectedTicketId && !rows.some(item => item.id === supportSelectedTicketId)) setSupportSelectedTicketId("");
+    } catch (error) {
+      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Impossible de charger les signalements."));
+    } finally { setSupportHistoryLoading(false); }
+  }
+
+  async function loadSupportMessages(ticketId: string) {
+    setSupportSelectedTicketId(ticketId); setSupportReply("");
+    try {
+      const { data, error } = await supabase.from("support_messages").select("id,author_role,message,created_at")
+        .eq("incident_report_id", ticketId).order("created_at", { ascending: true });
+      if (error) throw error;
+      setSupportMessages((data ?? []) as Array<{id:string;author_role:string;message:string;created_at:string}>);
+    } catch (error) {
+      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Impossible de charger la conversation."));
+    }
+  }
+
+  async function sendSupportReply() {
+    if (!session || !supportSelectedTicketId || !supportReply.trim() || supportReplyBusy) return;
+    setSupportReplyBusy(true);
+    try {
+      const { error } = await supabase.from("support_messages").insert({
+        incident_report_id: supportSelectedTicketId, author_user_id: session.user.id,
+        author_role: "customer", message: supportReply.trim()
+      });
+      if (error) throw error;
+      setSupportReply(""); await loadSupportMessages(supportSelectedTicketId);
+    } catch (error) {
+      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Impossible d’envoyer votre réponse."));
+    } finally { setSupportReplyBusy(false); }
+  }
+
   async function shareSupportMessage(report: boolean) {
     if (supportSending) return;
-    if (report && !supportRideId) {
-      Alert.alert(t(language, "Assistance"), t(language, "Veuillez sélectionner une course."));
-      return;
-    }
     if (report && !supportDescription.trim()) {
-      Alert.alert(t(language, "Assistance"), t(language, "Veuillez décrire le problème."));
-      return;
+      Alert.alert(t(language, "Assistance"), t(language, "Veuillez décrire le problème.")); return;
     }
     setSupportSending(true);
     try {
-      const ride = historyRides.find(item => item.id === supportRideId);
-      const message = report
-        ? [
-            "YOUGO — " + t(language, "Signaler un problème"),
-            t(language, "Course concernée") + ": " + (ride?.id ?? ""),
-            t(language, "Statut") + ": " + (ride ? rideStatusLabel(ride.status, language) : ""),
-            t(language, "Motif") + ": " + t(language, supportIssueType),
-            t(language, "Description") + ": " + supportDescription.trim()
-          ].join("\n")
-        : t(language, "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.");
-      const result = await Share.share({ title: t(language, "Assistance YOUGO"), message });
-      if (result.action === Share.sharedAction) {
-        setSupportDescription("");
-        Alert.alert(t(language, "Assistance YOUGO"), t(language, "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer."));
+      if (report) {
+        if (!session) throw new Error(t(language, "Connectez-vous pour envoyer un signalement."));
+        const { data: ticket, error } = await supabase.from("incident_reports").insert({
+          ride_id: supportRideId || null, reporter_user_id: session.user.id,
+          category: supportIssueType, description: supportDescription.trim()
+        }).select("id").single();
+        if (error) throw error;
+        if (!ticket?.id) throw new Error(t(language, "Impossible d’enregistrer le signalement."));
+        const { error: messageError } = await supabase.from("support_messages").insert({
+          incident_report_id: ticket.id, author_user_id: session.user.id,
+          author_role: "customer", message: supportDescription.trim()
+        });
+        if (messageError) throw messageError;
+        setSupportDescription(""); setSupportRideId("");
+        await loadSupportTickets(); await loadSupportMessages(ticket.id);
+        Alert.alert(t(language, "Assistance YOUGO"), t(language, "Signalement envoyé à l’équipe YOUGO."));
+      } else {
+        const message = t(language, "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.");
+        await Share.share({ title: t(language, "Assistance YOUGO"), message });
       }
     } catch (error) {
-      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Le partage n’est pas disponible sur cet appareil."));
+      Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Le signalement n’a pas pu être envoyé."));
     } finally { setSupportSending(false); }
   }
 
@@ -701,6 +749,11 @@ export default function App() {
       setSecurityShareBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (menuSection !== "Assistance" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    void loadSupportTickets();
+  }, [menuSection, session, accountRole]);
 
   useEffect(() => {
     if (menuSection !== "Adresses" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
@@ -1400,11 +1453,10 @@ export default function App() {
                 {menuSection === "Assistance" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Décrivez ce qui s’est passé pour aider notre équipe.")}</Text>
-                    <Text style={styles.label}>{t(language, "Sélectionnez la course concernée")}</Text>
+                    <Text style={styles.label}>{t(language, "Sélectionnez la course concernée")} ({t(language, "Facultatif")})</Text>
                     {historyLoading ? <ActivityIndicator style={{ marginVertical: 12 }} color="#F5A623" /> : null}
-                    {historyRides.length === 0 && !historyLoading ? <Text style={styles.hint}>{t(language, "Aucune course disponible.")}</Text> : null}
                     {historyRides.slice(0, 8).map(ride => (
-                      <TouchableOpacity key={ride.id} onPress={() => setSupportRideId(ride.id)} style={[styles.historyRide, supportRideId === ride.id && { borderColor: "#F5A623", borderWidth: 2 }]}>
+                      <TouchableOpacity key={ride.id} onPress={() => setSupportRideId(supportRideId === ride.id ? "" : ride.id)} style={[styles.historyRide, supportRideId === ride.id && { borderColor: "#F5A623", borderWidth: 2 }]}>
                         <Text style={styles.rideStatus}>{rideStatusLabel(ride.status, language)}</Text>
                         <Text style={styles.hint}>{new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} · {ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : t(language, "Voiture")}</Text>
                         <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
@@ -1418,10 +1470,34 @@ export default function App() {
                     ))}
                     <Text style={styles.label}>{t(language, "Décrivez le problème")}</Text>
                     <TextInput style={[styles.input, { minHeight: 100, textAlignVertical: "top" }]} multiline maxLength={1200} placeholder={t(language, "Décrivez ce qui s’est passé pour aider notre équipe.")} value={supportDescription} onChangeText={setSupportDescription} editable={!supportSending} />
-                    <Action label={supportSending ? t(language, "Préparation du message…") : t(language, "Envoyer le signalement")} onPress={() => shareSupportMessage(true)} disabled={supportSending || !supportRideId || !supportDescription.trim()} />
+                    <Action label={supportSending ? t(language, "Envoi…") : t(language, "Envoyer le signalement")} onPress={() => shareSupportMessage(true)} disabled={supportSending || !supportDescription.trim()} />
+                    <Text style={styles.hint}>{t(language, "Votre signalement sera enregistré dans YOUGO. Vous pourrez suivre son statut et lire les réponses de l’équipe ici.")}</Text>
+                    <View style={{ height: 18 }} />
+                    <Text style={styles.sectionTitle}>{t(language, "Mes signalements")}</Text>
+                    {supportHistoryLoading ? <ActivityIndicator color="#F5A623" /> : null}
+                    {supportTickets.length === 0 && !supportHistoryLoading ? <Text style={styles.hint}>{t(language, "Aucun signalement envoyé pour le moment.")}</Text> : null}
+                    {supportTickets.map(ticket => (
+                      <TouchableOpacity key={ticket.id} onPress={() => void loadSupportMessages(ticket.id)} style={[styles.historyRide, supportSelectedTicketId === ticket.id && { borderColor: "#F5A623", borderWidth: 2 }]}>
+                        <Text style={styles.rideStatus}>{t(language, ticket.category)} · {ticket.status === "open" ? t(language, "Ouvert") : ticket.status === "investigating" ? t(language, "En cours d’examen") : ticket.status === "resolved" ? t(language, "Résolu") : t(language, "Fermé")}</Text>
+                        <Text style={styles.hint}>{new Date(ticket.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} · {ticket.description.slice(0, 110)}</Text>
+                        <Text style={styles.hint}>{t(language, "Référence : ")}{ticket.id.slice(0, 8)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    {supportSelectedTicketId ? (
+                      <View style={styles.historyRide}>
+                        <Text style={styles.sectionTitle}>{t(language, "Conversation avec l’équipe YOUGO")}</Text>
+                        {supportMessages.map(item => (
+                          <View key={item.id} style={{ paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#33333322" }}>
+                            <Text style={styles.rideStatus}>{item.author_role === "staff" ? "YOUGO" : t(language, "Vous")} · {new Date(item.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
+                            <Text style={styles.hint}>{item.message}</Text>
+                          </View>
+                        ))}
+                        <TextInput style={[styles.input, { minHeight: 80, textAlignVertical: "top" }]} multiline maxLength={5000} placeholder={t(language, "Votre réponse…")} value={supportReply} onChangeText={setSupportReply} editable={!supportReplyBusy} />
+                        <Action label={supportReplyBusy ? t(language, "Envoi…") : t(language, "Répondre")} onPress={sendSupportReply} disabled={supportReplyBusy || !supportReply.trim()} />
+                      </View>
+                    ) : null}
                     <View style={{ height: 10 }} />
                     <Action label={t(language, "Contacter l’assistance")} onPress={() => shareSupportMessage(false)} disabled={supportSending} secondary />
-                    <Text style={styles.hint}>{t(language, "Un message va être préparé. Choisissez WhatsApp, e-mail ou une autre application pour l’envoyer.")}</Text>
                   </View>
                 ) : null}
                 {menuSection === "Adresses" ? (
