@@ -132,6 +132,16 @@ const ENGLISH: Record<string, string> = {
   "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app.",
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
+  "Réductions": "Discounts",
+  "Codes promotionnels": "Promo codes",
+  "Saisissez un code promotionnel": "Enter a promo code",
+  "Vérifier le code": "Check code",
+  "Offres disponibles": "Available offers",
+  "Aucune offre active pour le moment.": "There are no active offers right now.",
+  "Aucun code promotionnel n’est actuellement configuré.": "No promo code is currently configured.",
+  "Les réductions seront appliquées uniquement après validation des règles commerciales par YOUGO.": "Discounts will only be applied after YOUGO has configured and validated the commercial rules.",
+  "La vérification et le calcul de toute remise doivent être effectués par le service YOUGO. Cette fonction n’est pas encore activée.": "Promo validation and discount calculation must be performed by the YOUGO service. This feature is not enabled yet.",
+  "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.": "A discount will never be deducted from the fare without official confirmation.",
   "Version de l’application": "App version",
   "Conditions d’utilisation": "Terms of use",
   "Politique de confidentialité": "Privacy policy",
@@ -210,6 +220,7 @@ export default function App() {
   const [supportSending, setSupportSending] = useState(false);
   const [securityShareBusy, setSecurityShareBusy] = useState(false);
   const [infoExpanded, setInfoExpanded] = useState<"terms" | "privacy" | null>(null);
+  const [promoCode, setPromoCode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -811,6 +822,32 @@ export default function App() {
                     </TouchableOpacity>
                     <Text style={[styles.hint, { marginTop: 12 }]}>{t(language, "Document d’information provisoire")}</Text>
                     <Text style={styles.hint}>{t(language, "Ces textes sont un résumé informatif dans l’application, pas encore les conditions juridiques complètes. Les coordonnées officielles de YOUGO, les règles détaillées de conservation des données et les modalités d’exercice des droits doivent être validées avant publication définitive.")}</Text>
+                  </View>
+                ) : null}
+                {menuSection === "Réductions" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Codes promotionnels")}</Text>
+                    <View style={styles.historyDetails}>
+                      <Text style={styles.hint}>{t(language, "Saisissez un code promotionnel")}</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={promoCode}
+                        onChangeText={setPromoCode}
+                        placeholder={t(language, "Saisissez un code promotionnel")}
+                        autoCapitalize="characters"
+                        autoCorrect={false}
+                        editable={false}
+                      />
+                      <Action label={t(language, "Vérifier le code")} onPress={() => {}} disabled />
+                      <Text style={styles.hint}>{t(language, "Aucun code promotionnel n’est actuellement configuré.")}</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Offres disponibles")}</Text>
+                    <View style={styles.historyDetails}>
+                      <Text style={styles.hint}>{t(language, "Aucune offre active pour le moment.")}</Text>
+                    </View>
+                    <Text style={styles.hint}>{t(language, "Les réductions seront appliquées uniquement après validation des règles commerciales par YOUGO.")}</Text>
+                    <Text style={styles.hint}>{t(language, "La vérification et le calcul de toute remise doivent être effectués par le service YOUGO. Cette fonction n’est pas encore activée.")}</Text>
+                    <Text style={styles.hint}>{t(language, "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.")}</Text>
                   </View>
                 ) : null}
                 {menuSection === "Sécurité" ? (
