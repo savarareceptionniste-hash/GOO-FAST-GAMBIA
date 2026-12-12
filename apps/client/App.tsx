@@ -9,8 +9,9 @@ type Ride = { id: string; status: string; vehicle_category: string; created_at: 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [phone, setPhone] = useState("+220");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
   const [destLat, setDestLat] = useState("");
   const [destLng, setDestLng] = useState("");
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
@@ -40,20 +41,63 @@ export default function App() {
     return () => { active = false; clearInterval(timer); };
   }, [session]);
 
-  async function authenticate(signUp: boolean) {
-    if (!email.trim() || password.length < 6) {
-      Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 6 caractères.");
+  function normalizedPhone() {
+    const compact = phone.trim().replace(/[\s().-]/g, "");
+    const digits = compact.replace(/\D/g, "");
+    const value = compact.startsWith("+")
+      ? compact
+      : digits.length === 8
+        ? "+220" + digits
+        : "+" + digits;
+    if (!/^\+[1-9]\d{7,14}$/.test(value)) {
+      throw new Error("Saisissez un numéro valide au format international, par exemple +220XXXXXXXX.");
+    }
+    return value;
+  }
+
+  async function sendOtp() {
+    setBusy(true);
+    try {
+      const number = normalizedPhone();
+      const { error } = await supabase.auth.signInWithOtp({
+        phone: number,
+        options: { shouldCreateUser: true },
+      });
+      if (error) throw error;
+      setPhone(number);
+      setOtp("");
+      setOtpSent(true);
+      setMessage("Code envoyé par SMS. Saisissez les 6 chiffres reçus.");
+    } catch (e) {
+      Alert.alert("Envoi du code impossible", e instanceof Error ? e.message : "Vérifiez le numéro et réessayez.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyOtp() {
+    const number = normalizedPhone();
+    const code = otp.trim();
+    if (!/^\d{6}$/.test(code)) {
+      Alert.alert("Code invalide", "Saisissez le code SMS à 6 chiffres.");
       return;
     }
     setBusy(true);
     try {
-      const result = signUp
-        ? await supabase.auth.signUp({ email: email.trim(), password })
-        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (result.error) throw result.error;
-      if (signUp && !result.data.session) setMessage("Compte créé. Vérifiez votre email pour confirmer l'inscription.");
-    } catch (e) { Alert.alert("Authentification", e instanceof Error ? e.message : "Échec de connexion."); }
-    finally { setBusy(false); }
+      const { error } = await supabase.auth.verifyOtp({
+        phone: number,
+        token: code,
+        type: "sms",
+      });
+      if (error) throw error;
+      setOtp("");
+      setOtpSent(false);
+      setMessage("Connexion réussie. Bienvenue sur YOUGO !");
+    } catch (e) {
+      Alert.alert("Vérification du code", e instanceof Error ? e.message : "Code incorrect ou expiré.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function requestRide() {
@@ -87,13 +131,38 @@ export default function App() {
         <Text style={styles.brand}>YOUGO</Text><Text style={styles.tagline}>Goo Fast Gambia</Text>
         <Text style={styles.heading}>Votre trajet commence ici</Text>
         {!session ? <View style={styles.panel}>
-          <Text style={styles.section}>Espace passager</Text>
-          <TextInput style={styles.input} placeholder="Adresse email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
-          <TextInput style={styles.input} placeholder="Mot de passe (6 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry />
-          <Action label="Se connecter" onPress={() => authenticate(false)} disabled={busy} />
-          <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
+          <Text style={styles.section}>Connexion par téléphone</Text>
+          {!otpSent ? <>
+            <Text style={styles.hint}>Entrez votre numéro avec l'indicatif du pays. Pour la Gambie : +220.</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="+220XXXXXXXX"
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!busy}
+            />
+            <Action label="Recevoir mon code SMS" onPress={sendOtp} disabled={busy} />
+          </> : <>
+            <Text style={styles.hint}>Un code à 6 chiffres a été demandé pour {phone}.</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Code SMS à 6 chiffres"
+              value={otp}
+              onChangeText={value => setOtp(value.replace(/\D/g, "").slice(0, 6))}
+              keyboardType="number-pad"
+              maxLength={6}
+              editable={!busy}
+            />
+            <Action label="Vérifier le code et me connecter" onPress={verifyOtp} disabled={busy} />
+            <Action label="Renvoyer le code" onPress={sendOtp} disabled={busy} secondary />
+            <Action label="Modifier le numéro" onPress={() => { setOtpSent(false); setOtp(""); }} disabled={busy} secondary />
+          </>}
+          <Text style={styles.status}>{message}</Text>
         </View> : <>
-          <Text style={styles.signed}>Connecté : {session.user.email}</Text>
+          <Text style={styles.signed}>Connecté : {session.user.phone || "Compte YOUGO"}</Text>
           <View style={styles.panel}>
             <Text style={styles.section}>Commander une course</Text>
             <Text style={styles.label}>Type de véhicule</Text>
