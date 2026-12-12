@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
@@ -10,6 +11,8 @@ type RideEvent = { id: string; event_type: string; created_at: string };
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
+  const [language, setLanguage] = useState<"en" | "fr">("en");
+  const [showSettings, setShowSettings] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -21,7 +24,23 @@ export default function App() {
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("Connectez-vous pour commander un trajet.");
+  const [message, setMessage] = useState("{t(language, "Connectez-vous pour commander un trajet.")}");
+
+  useEffect(() => {
+    AsyncStorage.getItem("yougo.client.language").then(saved => {
+      if (saved === "en" || saved === "fr") setLanguage(saved);
+      else {
+        const deviceLanguage = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
+        setLanguage(deviceLanguage.startsWith("fr") ? "fr" : "en");
+      }
+    }).catch(() => setLanguage("en"));
+  }, []);
+
+  async function changeLanguage(next: "en" | "fr") {
+    setLanguage(next);
+    try { await AsyncStorage.setItem("yougo.client.language", next); }
+    catch { Alert.alert(t(language, "{t(language, "Paramètres")}"), t(language, "{t(language, "La langue ne peut pas être enregistrée sur cet appareil.")}")); }
+  }
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); })
@@ -59,53 +78,53 @@ export default function App() {
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) {
-      Alert.alert("Adresse e-mail invalide", "Saisissez une adresse e-mail valide.");
+      Alert.alert("{t(language, "Adresse e-mail")} invalide", "{t(language, "Saisissez une adresse e-mail valide.")}");
       return;
     }
     if (password.length < 8) {
-      Alert.alert("Mot de passe trop court", "Utilisez au moins 8 caractères.");
+      Alert.alert("{t(language, "Mot de passe trop court")}", "{t(language, "Utilisez au moins 8 caractères.")}");
       return;
     }
     setBusy(true);
     try {
       if (authMode === "signup") {
-        if (!fullName.trim()) throw new Error("Saisissez votre nom complet.");
+        if (!fullName.trim()) throw new Error("{t(language, "Saisissez votre nom complet.")}");
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
           options: { data: { full_name: fullName.trim(), phone: phone.trim() || null, phone_verified: false } },
         });
         if (error) throw error;
-        if (data.session) setMessage("Compte YOUGO créé. Bienvenue !");
+        if (data.session) setMessage("{t(language, "{t(language, "Compte")} YOUGO créé. Bienvenue !")}");
         else {
-          setMessage("Compte créé. Consultez votre e-mail pour confirmer l'adresse, puis connectez-vous.");
+          setMessage("{t(language, "{t(language, "Compte")} créé. Consultez votre e-mail pour confirmer l'adresse, puis connectez-vous.")}");
           setAuthMode("login");
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (error) throw error;
-        setMessage("Connexion réussie. Bienvenue sur YOUGO !");
+        setMessage("{t(language, "Connexion réussie. Bienvenue sur YOUGO !")}");
       }
     } catch (e) {
-      Alert.alert(authMode === "signup" ? "Création du compte impossible" : "Connexion impossible",
-        e instanceof Error ? e.message : "Vérifiez vos informations et réessayez.");
+      Alert.alert(authMode === "signup" ? "{t(language, "Création du compte impossible")}" : "{t(language, "Connexion impossible")}",
+        e instanceof Error ? e.message : "{t(language, "Vérifiez vos informations et réessayez.")}");
     } finally { setBusy(false); }
   }
 
   async function requestRide() {
     if (rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status))) {
-      Alert.alert("Course déjà en cours", "Attendez la fin ou la clôture de votre course actuelle avant d'en commander une autre.");
+      Alert.alert("{t(language, "Course déjà en cours")}", "Attendez la fin ou la clôture de votre course actuelle avant d'en commander une autre.");
       return;
     }
     const lat = Number(destLat), lng = Number(destLng);
     if (!destLat.trim() || !destLng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      Alert.alert("Destination invalide", "Saisissez une latitude et une longitude valides.");
+      Alert.alert("{t(language, "Destination invalide")}", "{t(language, "Saisissez une latitude et une longitude valides.")}");
       return;
     }
     setBusy(true);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== "granted") throw new Error("Autorisez la localisation pour définir votre point de départ.");
+      if (permission.status !== "granted") throw new Error("{t(language, "Autorisez la localisation pour définir votre point de départ.")}");
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const result = await dispatch("request_ride", {
         vehicleCategory: category,
@@ -115,7 +134,7 @@ export default function App() {
       setMessage(result.dispatch?.reason
         ? "Demande enregistrée, mais aucun chauffeur admissible n'est disponible pour le moment."
         : "Demande envoyée. Recherche d'un chauffeur en cours.");
-    } catch (e) { Alert.alert("Demande impossible", e instanceof Error ? e.message : "Une erreur est survenue."); }
+    } catch (e) { Alert.alert("{t(language, "Demande impossible")}", e instanceof Error ? e.message : "{t(language, "Une erreur est survenue.")}"); }
     finally { setBusy(false); }
   }
 
@@ -125,67 +144,81 @@ export default function App() {
       <StatusBar barStyle="dark-content" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.brand}>YOUGO</Text><Text style={styles.tagline}>Goo Fast Gambia</Text>
-        <Text style={styles.heading}>Votre trajet commence ici</Text>
+        <Text style={styles.heading}>{t(language, "{t(language, "Votre trajet commence ici")}")}</Text>
+        <TouchableOpacity style={styles.settingsLink} onPress={() => setShowSettings(true)}><Text style={styles.settingsLinkText}>⚙ {t(language, "{t(language, "Paramètres")}")}</Text></TouchableOpacity>
+        {showSettings ? <View style={styles.panel}>
+          <Text style={styles.section}>{t(language, "{t(language, "Paramètres")}")}</Text>
+          <Text style={styles.label}>{t(language, "{t(language, "Langue de l’application")}")}</Text>
+          <Text style={styles.hint}>{t(language, "{t(language, "Choisissez la langue de YOUGO Client.")}")}</Text>
+          <Action label={language === "en" ? "✓ English" : "English"} onPress={() => changeLanguage("en")} secondary={language !== "en"} />
+          <Action label={language === "fr" ? "✓ Français" : "Français"} onPress={() => changeLanguage("fr")} secondary={language !== "fr"} />
+          <Text style={styles.label}>{t(language, "{t(language, "Compte")}")}</Text>
+          <Text style={styles.hint}>{session?.user.email || t(language, "{t(language, "Non connecté")}")}</Text>
+          <Text style={styles.label}>{t(language, "{t(language, "À propos")}")}</Text>
+          <Text style={styles.hint}>YOUGO Client · Goo Fast Gambia · 1.0.0</Text>
+          <Action label={t(language, "{t(language, "Retour à l’accueil")}")} onPress={() => setShowSettings(false)} />
+        </View> : <>
         {!session ? <View style={styles.panel}>
-          <Text style={styles.section}>{authMode === "signup" ? "Créer mon compte YOUGO" : "Me connecter"}</Text>
+          <Text style={styles.section}>{authMode === "signup" ? "{t(language, "{t(language, "Créer mon compte")} YOUGO")}" : "{t(language, "Me connecter")}"}</Text>
           {authMode === "signup" ? <>
-            <TextInput style={styles.input} placeholder="Nom complet" value={fullName} onChangeText={setFullName} autoCapitalize="words" editable={!busy} />
-            <Text style={styles.hint}>Numéro gambien facultatif pour le moment. Il ne sera pas vérifié par SMS.</Text>
+            <TextInput style={styles.input} placeholder="{t(language, "Nom complet")}" value={fullName} onChangeText={setFullName} autoCapitalize="words" editable={!busy} />
+            <Text style={styles.hint}>{t(language, "Numéro gambien facultatif pour le moment. Il ne sera pas vérifié par SMS.")}</Text>
             <TextInput style={styles.input} placeholder="+220XXXXXXXX" value={phone} onChangeText={setPhone} keyboardType="phone-pad" editable={!busy} />
           </> : null}
-          <TextInput style={styles.input} placeholder="Adresse e-mail" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={!busy} />
-          <TextInput style={styles.input} placeholder="Mot de passe (8 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry editable={!busy} />
-          <Action label={authMode === "signup" ? "Créer mon compte" : "Se connecter"} onPress={submitAuth} disabled={busy} />
-          <Action label={authMode === "signup" ? "J'ai déjà un compte : me connecter" : "Créer un nouveau compte"} onPress={() => setAuthMode(authMode === "signup" ? "login" : "signup")} disabled={busy} secondary />
+          <TextInput style={styles.input} placeholder="{t(language, "Adresse e-mail")}" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} editable={!busy} />
+          <TextInput style={styles.input} placeholder="{t(language, "Mot de passe (8 caractères minimum)")}" value={password} onChangeText={setPassword} secureTextEntry editable={!busy} />
+          <Action label={authMode === "signup" ? "{t(language, "Créer mon compte")}" : "Se connecter"} onPress={submitAuth} disabled={busy} />
+          <Action label={authMode === "signup" ? "{t(language, "J'ai déjà un compte : me connecter")}" : "{t(language, "Créer un nouveau compte")}"} onPress={() => setAuthMode(authMode === "signup" ? "login" : "signup")} disabled={busy} secondary />
           <Text style={styles.status}>{message}</Text>
         </View> : <>
-          <Text style={styles.signed}>Connecté : {session.user.email || "Compte YOUGO"}</Text>
+          <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || "{t(language, "Compte")} YOUGO"}</Text>
           <View style={styles.panel}>
-            <Text style={styles.section}>Commander une course</Text>
-            <Text style={styles.label}>Type de véhicule</Text>
+            <Text style={styles.section}>{t(language, "Commander une course")}</Text>
+            <Text style={styles.label}>{t(language, "Type de véhicule")}</Text>
             <View style={styles.row}>
-              <Action label="Voiture" onPress={() => setCategory("car")} secondary={category !== "car"} />
-              <Action label="Tuk Tuk" onPress={() => setCategory("tuk_tuk")} secondary={category !== "tuk_tuk"} />
+              <Action label="{t(language, "Voiture")}" onPress={() => setCategory("car")} secondary={category !== "car"} />
+              <Action label="{t(language, "Tuk Tuk")}" onPress={() => setCategory("tuk_tuk")} secondary={category !== "tuk_tuk"} />
             </View>
-            <Text style={styles.label}>Destination — coordonnées GPS</Text>
-            <TextInput style={styles.input} placeholder="Latitude (ex. 13.4549)" value={destLat} onChangeText={setDestLat} keyboardType="decimal-pad" />
-            <TextInput style={styles.input} placeholder="Longitude (ex. -16.5790)" value={destLng} onChangeText={setDestLng} keyboardType="decimal-pad" />
-            <Text style={styles.hint}>Votre position actuelle définit automatiquement le départ.</Text>
-            <Action label="Trouver un chauffeur" onPress={requestRide} disabled={busy} />
+            <Text style={styles.label}>{t(language, "Destination — coordonnées GPS")}</Text>
+            <TextInput style={styles.input} placeholder="{t(language, "Latitude (ex. 13.4549)")}" value={destLat} onChangeText={setDestLat} keyboardType="decimal-pad" />
+            <TextInput style={styles.input} placeholder="{t(language, "Longitude (ex. -16.5790)")}" value={destLng} onChangeText={setDestLng} keyboardType="decimal-pad" />
+            <Text style={styles.hint}>{t(language, "Votre position actuelle définit automatiquement le départ.")}</Text>
+            <Action label="{t(language, "Trouver un chauffeur")}" onPress={requestRide} disabled={busy} />
             <Text style={styles.status}>{message}</Text>
           </View>
           {rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)) ? (
             <View style={styles.panel}>
-              <Text style={styles.section}>Suivi de ma course</Text>
+              <Text style={styles.section}>{t(language, "Suivi de ma course")}</Text>
               {rides.filter(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)).slice(0, 1).map(ride => (
                 <View key={ride.id}>
-                  <Text style={styles.rideStatus}>{rideStatusLabel(ride.status)}</Text>
-                  <Text style={styles.hint}>Véhicule : {ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</Text>
-                  <Text style={styles.hint}>Référence : {ride.id.slice(0, 8)}</Text>
-                  <Text style={styles.label}>Dernières mises à jour</Text>
-                  {rideEvents.length === 0 ? <Text style={styles.hint}>En attente des nouvelles informations du chauffeur.</Text> :
+                  <Text style={styles.rideStatus}>{rideStatusLabel(ride.status, language)}</Text>
+                  <Text style={styles.hint}>{t(language, "Véhicule : ")}{ride.vehicle_category === "tuk_tuk" ? "{t(language, "Tuk Tuk")}" : "{t(language, "Voiture")}"}</Text>
+                  <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
+                  <Text style={styles.label}>{t(language, "Dernières mises à jour")}</Text>
+                  {rideEvents.length === 0 ? <Text style={styles.hint}>{t(language, "En attente des nouvelles informations du chauffeur.")}</Text> :
                     rideEvents.map(event => (
                       <View key={event.id} style={styles.event}>
-                        <Text style={styles.eventTitle}>{eventLabel(event.event_type)}</Text>
+                        <Text style={styles.eventTitle}>{eventLabel(event.event_type, language)}</Text>
                         <Text style={styles.hint}>{new Date(event.created_at).toLocaleString()}</Text>
                       </View>
                     ))}
-                  <Text style={styles.hint}>Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.</Text>
+                  <Text style={styles.hint}>{t(language, "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.")}</Text>
                 </View>
               ))}
             </View>
           ) : null}
           <View style={styles.panel}>
-            <Text style={styles.section}>Mes dernières courses</Text>
-            {rides.length === 0 ? <Text style={styles.hint}>Aucune course pour le moment.</Text> : rides.map(ride =>
+            <Text style={styles.section}>{t(language, "Mes dernières courses")}</Text>
+            {rides.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune course pour le moment.")}</Text> : rides.map(ride =>
               <View key={ride.id} style={styles.ride}>
                 <Text style={styles.rideStatus}>{rideStatusLabel(ride.status)}</Text>
-                <Text style={styles.hint}>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} · {new Date(ride.created_at).toLocaleString()}</Text>
-                <Text style={styles.hint}>Référence : {ride.id.slice(0, 8)}</Text>
+                <Text style={styles.hint}>{ride.vehicle_category === "tuk_tuk" ? "{t(language, "Tuk Tuk")}" : "{t(language, "Voiture")}"} · {new Date(ride.created_at).toLocaleString()}</Text>
+                <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
               </View>
             )}
           </View>
-          <Action label="Se déconnecter" onPress={() => supabase.auth.signOut()} secondary />
+          <Action label="{t(language, "Se déconnecter")}" onPress={() => supabase.auth.signOut()} secondary />
+        </>}
         </>}
         {busy ? <ActivityIndicator style={{ margin: 16 }} color="#F5A623" /> : null}
         <Text style={styles.footer}>Le paiement électronique n'est pas activé. Confirmez les modalités de paiement avec le chauffeur.</Text>
@@ -194,9 +227,72 @@ export default function App() {
   );
 }
 
+const ENGLISH: Record<string, string> = {
+  "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
+  "Votre trajet commence ici": "Your ride starts here",
+  "Créer mon compte YOUGO": "Create your YOUGO account",
+  "Me connecter": "Sign in",
+  "Nom complet": "Full name",
+  "Numéro gambien facultatif pour le moment. Il ne sera pas vérifié par SMS.": "Gambian phone number is optional for now. It will not be verified by SMS.",
+  "Adresse e-mail": "Email address",
+  "Mot de passe (8 caractères minimum)": "Password (at least 8 characters)",
+  "Créer mon compte": "Create account",
+  "J'ai déjà un compte : me connecter": "I already have an account: sign in",
+  "Créer un nouveau compte": "Create a new account",
+  "Connecté : ": "Signed in: ",
+  "Commander une course": "Request a ride",
+  "Type de véhicule": "Vehicle type",
+  "Voiture": "Car",
+  "Destination — coordonnées GPS": "Destination — GPS coordinates",
+  "Latitude (ex. 13.4549)": "Latitude (e.g. 13.4549)",
+  "Longitude (ex. -16.5790)": "Longitude (e.g. -16.5790)",
+  "Votre position actuelle définit automatiquement le départ.": "Your current location is used as the pickup point.",
+  "Trouver un chauffeur": "Find a driver",
+  "Suivi de ma course": "Track my ride",
+  "Véhicule : ": "Vehicle: ",
+  "Référence : ": "Reference: ",
+  "Dernières mises à jour": "Latest updates",
+  "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
+  "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The status updates automatically. The driver’s live location is not available in this version yet.",
+  "Mes dernières courses": "My recent rides",
+  "Aucune course pour le moment.": "No rides yet.",
+  "Tuk Tuk": "Tuk Tuk",
+  "Se déconnecter": "Sign out",
+  "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
+  "Demande enregistrée, mais aucun chauffeur admissible n’est disponible pour le moment.": "Request saved, but no eligible driver is available right now.",
+  "Demande envoyée. Recherche d’un chauffeur en cours.": "Request sent. Searching for a driver.",
+  "Adresse e-mail invalide": "Invalid email address",
+  "Saisissez une adresse e-mail valide.": "Enter a valid email address.",
+  "Mot de passe trop court": "Password too short",
+  "Utilisez au moins 8 caractères.": "Use at least 8 characters.",
+  "Saisissez votre nom complet.": "Enter your full name.",
+  "Compte YOUGO créé. Bienvenue !": "YOUGO account created. Welcome!",
+  "Compte créé. Consultez votre e-mail pour confirmer l'adresse, puis connectez-vous.": "Account created. Check your email to confirm your address, then sign in.",
+  "Connexion réussie. Bienvenue sur YOUGO !": "Signed in successfully. Welcome to YOUGO!",
+  "Création du compte impossible": "Could not create account",
+  "Connexion impossible": "Could not sign in",
+  "Vérifiez vos informations et réessayez.": "Check your details and try again.",
+  "Course déjà en cours": "Ride already in progress",
+  "Attendez la fin ou la clôture de votre course actuelle avant d’en commander une autre.": "Please wait until your current ride is completed or closed before requesting another.",
+  "Destination invalide": "Invalid destination",
+  "Saisissez une latitude et une longitude valides.": "Enter valid latitude and longitude coordinates.",
+  "Autorisez la localisation pour définir votre point de départ.": "Allow location access to set your pickup point.",
+  "Demande impossible": "Request failed",
+  "Une erreur est survenue.": "Something went wrong.",
+  "Paramètres": "Settings",
+  "Langue de l’application": "App language",
+  "Choisissez la langue de YOUGO Client.": "Choose the language for YOUGO Client.",
+  "Compte": "Account",
+  "Non connecté": "Not signed in",
+  "À propos": "About",
+  "Retour à l’accueil": "Back to home",
+  "La langue ne peut pas être enregistrée sur cet appareil.": "The language could not be saved on this device."
+};
+function t(language: "en" | "fr", french: string) { return language === "fr" ? french : (ENGLISH[french] ?? french); }
+
 const ACTIVE_RIDE_STATUSES = ["requested", "searching", "offered", "assigned", "driver_arriving", "arrived", "in_progress", "incident_review"];
 
-function rideStatusLabel(status: string) {
+function rideStatusLabel(status: string, language: "en" | "fr") {
   const labels: Record<string, string> = {
     requested: "DEMANDE ENREGISTRÉE", searching: "RECHERCHE D'UN CHAUFFEUR",
     offered: "PROPOSITION ENVOYÉE À UN CHAUFFEUR", assigned: "CHAUFFEUR ATTRIBUÉ",
@@ -206,15 +302,17 @@ function rideStatusLabel(status: string) {
     no_driver_found: "AUCUN CHAUFFEUR DISPONIBLE", expired: "DEMANDE EXPIRÉE",
     incident_review: "VÉRIFICATION EN COURS",
   };
-  return labels[status] ?? status.replace(/_/g, " ").toUpperCase();
+  const en: Record<string, string> = { requested: "REQUEST RECEIVED", searching: "FINDING A DRIVER", offered: "OFFER SENT TO A DRIVER", assigned: "DRIVER ASSIGNED", driver_arriving: "DRIVER ON THE WAY", arrived: "DRIVER ARRIVED", in_progress: "RIDE IN PROGRESS", completed: "RIDE COMPLETED", cancelled_by_passenger: "CANCELLED BY RIDER", cancelled_by_driver: "CANCELLED BY DRIVER", no_driver_found: "NO DRIVER AVAILABLE", expired: "REQUEST EXPIRED", incident_review: "UNDER REVIEW" };
+  return (language === "fr" ? labels[status] : en[status]) ?? status.replace(/_/g, " ").toUpperCase();
 }
-function eventLabel(event: string) {
+function eventLabel(event: string, language: "en" | "fr") {
   const labels: Record<string, string> = {
     ride_requested: "Demande de course créée", driver_offer_sent: "Un chauffeur a reçu la demande",
     driver_assigned: "Un chauffeur a accepté la course", driver_offer_declined: "Un chauffeur n'a pas accepté",
     driver_offer_expired: "La proposition a expiré", no_driver_found: "Aucun chauffeur admissible trouvé",
   };
-  return labels[event] ?? event.replace(/_/g, " ");
+  const en: Record<string, string> = { ride_requested: "Ride request created", driver_offer_sent: "A driver received the request", driver_assigned: "A driver accepted the ride", driver_offer_declined: "A driver declined the request", driver_offer_expired: "The offer expired", no_driver_found: "No eligible driver found" };
+  return (language === "fr" ? labels[event] : en[event]) ?? event.replace(/_/g, " ");
 }
 
 function Action({ label, onPress, disabled, secondary }: { label: string; onPress: () => void | Promise<unknown>; disabled?: boolean; secondary?: boolean }) {
@@ -223,7 +321,7 @@ function Action({ label, onPress, disabled, secondary }: { label: string; onPres
   </TouchableOpacity>;
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
+  screen: { flex: 1, backgroundColor: "#F7F8FA" }, settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 }, settingsLinkText: { color: "#8A5100", fontWeight: "800" }, content: { padding: 24, paddingBottom: 48 },
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
   panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
