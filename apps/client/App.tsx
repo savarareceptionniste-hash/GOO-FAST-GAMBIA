@@ -846,8 +846,9 @@ export default function App() {
   }
 
   async function openRideRoute(ride: Ride) {
-    const values = [ride.pickup_lat, ride.pickup_lng, ride.destination_lat, ride.destination_lng].map(Number);
-    if (!values.every(Number.isFinite)) {
+    const rawValues = [ride.pickup_lat, ride.pickup_lng, ride.destination_lat, ride.destination_lng];
+    const values = rawValues.map(Number);
+    if (!rawValues.every(value => value !== null && value !== undefined && value !== "") || !values.every(Number.isFinite)) {
       Alert.alert(t(language, "Trajet"), t(language, "Coordonnées du trajet indisponibles."));
       return;
     }
@@ -1522,6 +1523,8 @@ export default function App() {
                             <Text style={styles.label}>{t(language, "Informations du chauffeur")}</Text>
                             <Text style={styles.hint}>{historyReceiptData[ride.id]?.driver?.driverName ?? t(language, "Chauffeur non renseigné")}</Text>
                             {historyReceiptData[ride.id]?.driver?.driverPhone ? <Text style={styles.hint}>{historyReceiptData[ride.id].driver?.driverPhone}</Text> : null}
+                            {historyReceiptData[ride.id]?.driver ? <Text style={styles.hint}>{[historyReceiptData[ride.id].driver?.vehicleMake, historyReceiptData[ride.id].driver?.vehicleModel].filter(Boolean).join(" ") || t(language, ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture")}</Text> : null}
+                            {historyReceiptData[ride.id]?.driver?.registrationNumber ? <Text style={styles.hint}>{t(language, "Immatriculation")}: {historyReceiptData[ride.id].driver?.registrationNumber}</Text> : null}
                             {historyReceiptData[ride.id]?.driver ? <Text style={styles.hint}>{[historyReceiptData[ride.id].driver?.vehicleMake, historyReceiptData[ride.id].driver?.vehicleModel].filter(Boolean).join(" ") || t(language, ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture")}</Text> : null}
                             {historyReceiptData[ride.id]?.driver?.registrationNumber ? <Text style={styles.hint}>{t(language, "Immatriculation")}: {historyReceiptData[ride.id].driver?.registrationNumber}</Text> : null}
                             <View style={styles.receiptDivider} />
