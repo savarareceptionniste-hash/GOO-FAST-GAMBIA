@@ -47,6 +47,31 @@ Deno.serve(async req=>{
    if(pe)throw pe;if(ve)throw ve;
    return json({confirmation:{driverName:p?.full_name??null,driverPhone:p?.phone??null,vehicleCategory:v?.category??r.vehicle_category,vehicleMake:v?.make??null,vehicleModel:v?.model??null,registrationNumber:v?.registration_number??null}});
   }
+  if(b.action==="get_ride_tracking"){
+   if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
+   const {data:r,error:re}=await admin.from("rides").select("id,status,passenger_user_id,assigned_driver_profile_id,pickup_lat,pickup_lng").eq("id",b.rideId).eq("passenger_user_id",u.id).maybeSingle();
+   if(re)throw re;if(!r)return json({error:"Ride not found"},404);
+   if(!["assigned","driver_arriving"].includes(r.status)||!r.assigned_driver_profile_id)return json({location:null});
+   const {data:l,error:le}=await admin.from("driver_locations").select("latitude,longitude,recorded_at,accuracy_meters").eq("driver_profile_id",r.assigned_driver_profile_id).maybeSingle();if(le)throw le;
+   if(!l||Date.now()-new Date(l.recorded_at).getTime()>90000||new Date(l.recorded_at).getTime()>Date.now())return json({location:null});
+   const rad=(v:number)=>v*Math.PI/180,dLat=rad(l.latitude-r.pickup_lat),dLng=rad(l.longitude-r.pickup_lng),a=Math.sin(dLat/2)**2+Math.cos(rad(r.pickup_lat))*Math.cos(rad(l.latitude))*Math.sin(dLng/2)**2;
+   const distanceMeters=6371000*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+   return json({location:{latitude:l.latitude,longitude:l.longitude,recordedAt:l.recorded_at,distanceMeters}});
+  }
+  if(b.action==="get_driver_active_ride"){
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({ride:null});
+   const {data:r,error:re}=await admin.from("rides").select("id,status,vehicle_category,pickup_lat,pickup_lng").eq("assigned_driver_profile_id",d.id).in("status",["assigned","driver_arriving","arrived"]).order("updated_at",{ascending:false}).limit(1).maybeSingle();if(re)throw re;
+   return json({ride:r??null});
+  }
+  if(b.action==="update_ride_status"){
+   if(typeof b.rideId!=="string"||!["driver_arriving","arrived"].includes(b.status))return json({error:"Valid rideId and status required"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
+   const {data:r,error:re}=await admin.from("rides").select("id,status,assigned_driver_profile_id").eq("id",b.rideId).eq("assigned_driver_profile_id",d.id).maybeSingle();if(re)throw re;if(!r)return json({error:"Ride does not belong to this driver"},403);
+   const allowed=(r.status==="assigned"&&b.status==="driver_arriving")||(r.status==="driver_arriving"&&b.status==="arrived");if(!allowed)return json({error:"Invalid ride status transition"},409);
+   const {error:ue}=await admin.from("rides").update({status:b.status,updated_at:new Date().toISOString()}).eq("id",r.id).eq("assigned_driver_profile_id",d.id);if(ue)throw ue;
+   await admin.from("ride_events").insert({ride_id:r.id,actor_user_id:u.id,event_type:b.status,event_data:{source:"driver_app"}});
+   return json({updated:true,status:b.status});
+  }
   if(b.action==="get_offers"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
    if(de)throw de;if(!d)return json({offers:[]});
@@ -75,7 +100,7 @@ Deno.serve(async req=>{
    if(error)throw error;return json({availability:b.online?"online":"offline"});
   }
   if(b.action==="update_location"){
-   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(de||!d||d.approval_status!=="approved"||d.availability!=="online")return json({error:"Approved online driver required"},403);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(de||!d||d.approval_status!=="approved"||!["online","on_trip"].includes(d.availability))return json({error:"Approved online or on-trip driver required"},403);
    if(!Number.isFinite(b.latitude)||!Number.isFinite(b.longitude)||b.latitude< -90||b.latitude>90||b.longitude< -180||b.longitude>180||(b.accuracyMeters!=null&&(!Number.isFinite(b.accuracyMeters)||b.accuracyMeters<0)))return json({error:"Invalid GPS coordinates"},400);
    const {error}=await admin.from("driver_locations").upsert({driver_profile_id:d.id,latitude:b.latitude,longitude:b.longitude,accuracy_meters:b.accuracyMeters??null,recorded_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:"driver_profile_id"});if(error)throw error;return json({locationUpdated:true});
   }
