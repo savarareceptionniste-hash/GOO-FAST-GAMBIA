@@ -12,6 +12,13 @@ type DriverRow = {
   profiles: { full_name: string | null; phone: string | null } | null;
 };
 type ClientRow = { id: string; full_name: string | null; phone: string | null; created_at: string };
+type ClientRideRow = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string };
+type ClientTicketRow = { id: string; category: string; status: string; created_at: string; description: string };
+type ClientDetail = {
+  profile: { id: string; full_name: string | null; phone: string | null; address: string | null; date_of_birth: string | null; created_at: string } | null;
+  rides: ClientRideRow[];
+  tickets: ClientTicketRow[];
+};
 type VehicleRow = {
   id: string; driver_profile_id: string; category: string; make: string | null; model: string | null;
   registration_number: string; approval_status: string; created_at: string;
@@ -43,6 +50,9 @@ function App() {
   const [loadingData, setLoadingData] = useState(false);
   const [tab, setTab] = useState<Tab>("drivers");
   const [actionId, setActionId] = useState("");
+  const [selectedClientId, setSelectedClientId] = useState("");
+  const [clientDetail, setClientDetail] = useState<ClientDetail | null>(null);
+  const [clientDetailLoading, setClientDetailLoading] = useState(false);
 
   useEffect(() => {
     if (!supabase) { setChecking(false); return; }
@@ -105,6 +115,35 @@ function App() {
   }, [session]);
 
   useEffect(() => { if (session) void loadDashboard(); }, [session, loadDashboard]);
+
+  useEffect(() => {
+    if (!supabase || !session || !selectedClientId) {
+      setClientDetail(null);
+      setClientDetailLoading(false);
+      return;
+    }
+    let active = true;
+    setClientDetailLoading(true);
+    Promise.all([
+      supabase.from("profiles").select("id,full_name,phone,address,date_of_birth,created_at").eq("id", selectedClientId).maybeSingle(),
+      supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at").eq("passenger_user_id", selectedClientId).order("requested_at", { ascending: false }).limit(20),
+      supabase.from("incident_reports").select("id,category,status,created_at,description").eq("reporter_user_id", selectedClientId).order("created_at", { ascending: false }).limit(20)
+    ]).then(([profile, rides, tickets]) => {
+      if (!active) return;
+      const firstError = profile.error || rides.error || tickets.error;
+      if (firstError) throw firstError;
+      setClientDetail({
+        profile: profile.data as ClientDetail["profile"],
+        rides: (rides.data ?? []) as ClientRideRow[],
+        tickets: (tickets.data ?? []) as ClientTicketRow[]
+      });
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : "Impossible de charger le dossier client.");
+    }).finally(() => {
+      if (active) setClientDetailLoading(false);
+    });
+    return () => { active = false; };
+  }, [session, selectedClientId]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -169,11 +208,35 @@ function App() {
         <button className={tab === "support" ? "tab active" : "tab"} onClick={() => setTab("support")}>Assistance ({data.counts.incidents})</button>
         <button className={tab === "audit" ? "tab active" : "tab"} onClick={() => setTab("audit")}>Journal d'audit ({data.audit.length})</button>
       </nav>
-      {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Comptes YOUGO enregistrés avec le rôle client.</p></div></div>
-        {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>Identifiant du compte</th></tr></thead><tbody>
-          {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td className="mono">{client.id}</td></tr>)}
+      {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Consultez les informations autorisées, les courses et les signalements de chaque client.</p></div></div>
+        {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>Identifiant du compte</th><th>Dossier</th></tr></thead><tbody>
+          {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td className="mono">{client.id}</td><td><button className="small secondary" onClick={() => setSelectedClientId(selectedClientId === client.id ? "" : client.id)}>{selectedClientId === client.id ? "Fermer" : "Voir le dossier"}</button></td></tr>)}
         </tbody></table></div>}
-      </section>}
+        {selectedClientId && <section className="client-detail">
+          <div className="panel-heading"><div><h2>Dossier client</h2><p className="mono">{selectedClientId}</p></div><button className="secondary" onClick={() => setSelectedClientId("")}>Fermer le dossier</button></div>
+          {clientDetailLoading ? <p>Chargement du dossier…</p> : !clientDetail?.profile ? <p>Les informations du profil ne sont pas disponibles.</p> : <>
+            <div className="client-facts">
+              <div><span>Nom complet</span><strong>{clientDetail.profile.full_name || "—"}</strong></div>
+              <div><span>Téléphone</span><strong>{clientDetail.profile.phone || "—"}</strong></div>
+              <div><span>Adresse</span><strong>{clientDetail.profile.address || "—"}</strong></div>
+              <div><span>Date de naissance</span><strong>{clientDetail.profile.date_of_birth || "—"}</strong></div>
+              <div><span>Inscription</span><strong>{formatDate(clientDetail.profile.created_at)}</strong></div>
+            </div>
+            <div className="client-detail-grid">
+              <div><h3>Courses récentes ({clientDetail.rides.length})</h3>
+                {clientDetail.rides.length === 0 ? <p>Aucune course enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Statut</th><th>Véhicule</th><th>Tarif estimé</th></tr></thead><tbody>
+                  {clientDetail.rides.map(ride => <tr key={ride.id}><td>{formatDate(ride.requested_at)}</td><td>{ride.status}</td><td>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{ride.fare_estimate_gmd == null ? "—" : `${Number(ride.fare_estimate_gmd).toFixed(0)} ${ride.currency || "GMD"}`}</td></tr>)}
+                </tbody></table></div>}
+              </div>
+              <div><h3>Signalements ({clientDetail.tickets.length})</h3>
+                {clientDetail.tickets.length === 0 ? <p>Aucun signalement.</p> : clientDetail.tickets.map(ticket => <article className="client-ticket" key={ticket.id}>
+                  <strong>{ticket.category} · {ticket.status}</strong><small>{formatDate(ticket.created_at)}</small><p>{ticket.description}</p>
+                </article>)}
+              </div>
+            </div>
+          </>}
+        </section>}
+      </section>
       {tab === "drivers" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Gestion des chauffeurs</h2><p>Examinez chaque demande avant de prendre une décision.</p></div></div>
         {data.drivers.length === 0 ? <p>Aucune demande de chauffeur pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Statut</th><th>Disponibilité</th><th>Inscription</th><th>Actions</th></tr></thead><tbody>
           {data.drivers.map((driver) => <tr key={driver.id}><td>{driver.profiles?.full_name || driver.user_id.slice(0, 8)}</td><td>{driver.profiles?.phone || "—"}</td><td><Status value={driver.approval_status} /></td><td>{driver.availability}</td><td>{formatDate(driver.created_at)}</td><td><ApprovalActions entityId={driver.id} status={driver.approval_status} busy={actionId === driver.id} onChange={(s) => void changeApproval("driver_profile", driver.id, s, "ce chauffeur")} /></td></tr>)}
