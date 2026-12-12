@@ -299,7 +299,7 @@ export default function App() {
             t(language, "Statut") + ": " + (ride ? rideStatusLabel(ride.status, language) : ""),
             t(language, "Motif") + ": " + t(language, supportIssueType),
             t(language, "Description") + ": " + supportDescription.trim()
-          ].join("\\n")
+          ].join("\n")
         : t(language, "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.");
       const result = await Share.share({ title: t(language, "Assistance YOUGO"), message });
       if (result.action === Share.sharedAction) {
