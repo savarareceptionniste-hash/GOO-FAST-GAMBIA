@@ -60,11 +60,11 @@ Deno.serve(async req=>{
   }
   if(b.action==="get_driver_active_ride"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({ride:null});
-   const {data:r,error:re}=await admin.from("rides").select("id,status,vehicle_category,pickup_lat,pickup_lng").eq("assigned_driver_profile_id",d.id).in("status",["assigned","driver_arriving","arrived"]).order("updated_at",{ascending:false}).limit(1).maybeSingle();if(re)throw re;
+   const {data:r,error:re}=await admin.from("rides").select("id,status,vehicle_category,pickup_lat,pickup_lng,destination_lat,destination_lng").eq("assigned_driver_profile_id",d.id).in("status",["assigned","driver_arriving","arrived","in_progress"]).order("updated_at",{ascending:false}).limit(1).maybeSingle();if(re)throw re;
    return json({ride:r??null});
   }
   if(b.action==="update_ride_status"){
-   if(typeof b.rideId!=="string"||!["driver_arriving","arrived"].includes(b.status))return json({error:"Valid rideId and status required"},400);
+   if(typeof b.rideId!=="string"||!["driver_arriving","arrived","in_progress","completed"].includes(b.status))return json({error:"Valid rideId and status required"},400);
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
    const {data:r,error:re}=await admin.from("rides").select("id,status,assigned_driver_profile_id").eq("id",b.rideId).eq("assigned_driver_profile_id",d.id).maybeSingle();if(re)throw re;if(!r)return json({error:"Ride does not belong to this driver"},403);
    const allowed=(r.status==="assigned"&&b.status==="driver_arriving")||(r.status==="driver_arriving"&&b.status==="arrived")||(r.status==="arrived"&&b.status==="in_progress")||(r.status==="in_progress"&&b.status==="completed");if(!allowed)return json({error:"Invalid ride status transition"},409);
