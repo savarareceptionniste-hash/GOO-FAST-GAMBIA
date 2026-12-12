@@ -166,11 +166,6 @@ const ENGLISH: Record<string, string> = {
   "Renvoyer l’e-mail de confirmation": "Resend confirmation email",
   "E-mail de confirmation envoyé. Vérifiez votre boîte de réception.": "Confirmation email sent. Check your inbox.",
   "Impossible d’envoyer l’e-mail de confirmation.": "Could not send the confirmation email.",
-  "Mot de passe oublié ?": "Forgot your password?",
-  "Envoyer un lien de réinitialisation": "Send password reset link",
-  "Lien de réinitialisation envoyé. Consultez votre e-mail.": "Password reset link sent. Check your email.",
-  "Impossible d’envoyer le lien de réinitialisation.": "Could not send the reset link.",
-  "La réinitialisation nécessite une adresse e-mail valide sur votre compte.": "Password reset requires a valid email address on your account.",
   "Utilisez un mot de passe différent de vos autres comptes.": "Use a password different from your other accounts.",
   "Pour modifier votre mot de passe, confirmez d’abord l’ancien.": "To change your password, confirm your current one first.",
   "Vérification de l’adresse e-mail": "Email verification",
@@ -820,18 +815,6 @@ export default function App() {
     } finally { setSecurityEmailBusy(false); }
   }
 
-  async function requestPasswordReset() {
-    const accountEmail = session?.user.email;
-    if (!accountEmail || securityEmailBusy) return;
-    setSecurityEmailBusy(true);
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(accountEmail);
-      if (error) throw error;
-      Alert.alert(t(language, "Protection du compte"), t(language, "Lien de réinitialisation envoyé. Consultez votre e-mail."));
-    } catch (error) {
-      Alert.alert(t(language, "Protection du compte"), error instanceof Error ? error.message : t(language, "Impossible d’envoyer le lien de réinitialisation."));
-    } finally { setSecurityEmailBusy(false); }
-  }
 
   async function shareSecurityRide(ride: Ride) {
     if (securityShareBusy) return;
@@ -1548,7 +1531,6 @@ export default function App() {
                     <TextInput style={styles.input} value={securityNewPassword} onChangeText={setSecurityNewPassword} placeholder={t(language, "Nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
                     <TextInput style={styles.input} value={securityConfirmPassword} onChangeText={setSecurityConfirmPassword} placeholder={t(language, "Confirmer le nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
                     <Action label={securityPasswordBusy ? "…" : t(language, "Mettre à jour le mot de passe")} onPress={updateAccountPassword} disabled={securityPasswordBusy || !securityCurrentPassword || !securityNewPassword || !securityConfirmPassword} />
-                    <Action label={securityEmailBusy ? "…" : t(language, "Mot de passe oublié ?")} onPress={requestPasswordReset} disabled={securityEmailBusy || !session?.user.email} secondary />
                       <Text style={styles.hint}>{t(language, "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.")}</Text>
                     </View>
                     <Text style={styles.label}>{t(language, "Partager mon trajet")}</Text>
