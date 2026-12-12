@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import * as DocumentPicker from "expo-document-picker";
 import type { Session } from "@supabase/supabase-js";
@@ -8,6 +8,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 type Driver = { id: string; approval_status: string; availability: string };
 type Vehicle = { id: string; category: string; approval_status: string };
 type DriverDocument = { id: string; document_type: string; entity_type: string; review_status: string; created_at: string; reviewed_at: string | null };
+type DriverRideHistory = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string; completed_at: string | null };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
 type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number };
 
@@ -19,6 +20,7 @@ export default function App() {
   const [driver, setDriver] = useState<Driver | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [documents, setDocuments] = useState<DriverDocument[]>([]);
+  const [rideHistory, setRideHistory] = useState<DriverRideHistory[]>([]);
   const [licenceNumber, setLicenceNumber] = useState("");
   const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -41,12 +43,15 @@ export default function App() {
     try {
       const result = await dispatch("apply_driver");
       setDriver(result.driver as Driver);
-      const [profileResult, documentResult] = await Promise.all([
+      const [profileResult, documentResult, historyResult] = await Promise.all([
         supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
-        supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false })
+        supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false }),
+        supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,completed_at").eq("assigned_driver_profile_id", result.driver.id).order("requested_at", { ascending: false }).limit(30)
       ]);
       if (profileResult.error) throw profileResult.error;
       if (documentResult.error) throw documentResult.error;
+      if (historyResult.error) throw historyResult.error;
+      setRideHistory((historyResult.data ?? []) as DriverRideHistory[]);
       setLicenceNumber(profileResult.data?.licence_number ?? "");
       setServiceArea(profileResult.data?.service_area ?? "");
       setDocuments((documentResult.data ?? []) as DriverDocument[]);
@@ -56,7 +61,7 @@ export default function App() {
 
   useEffect(() => {
     if (session) void refreshDriver();
-    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setLicenceNumber(""); setServiceArea(""); }
+    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]); setLicenceNumber(""); setServiceArea(""); }
   }, [session]);
 
   useEffect(() => {
@@ -125,7 +130,10 @@ export default function App() {
     try {
       await dispatch("update_ride_status", { rideId: activeRide.id, status });
       setActiveRide(current => current ? { ...current, status } : current);
-      if (status === "completed") setDriver(current => current ? { ...current, availability: "offline" } : current);
+      if (status === "completed") {
+        setDriver(current => current ? { ...current, availability: "offline" } : current);
+        await loadRideHistory();
+      }
       setMessage(({ driver_arriving: "Vous êtes en route vers le client.", arrived: "Vous êtes arrivé au point de prise en charge.", in_progress: "La course a commencé.", completed: "La course est terminée." })[status]);
     } catch (e) { Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible."); }
     finally { setBusy(false); }
@@ -152,6 +160,25 @@ export default function App() {
       await refreshDriver();
     } catch (e) { Alert.alert("Véhicule", e instanceof Error ? e.message : "Enregistrement impossible."); }
     finally { setBusy(false); }
+  }
+
+  async function loadRideHistory() {
+    if (!driver) return;
+    const { data, error } = await supabase.from("rides")
+      .select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,completed_at")
+      .eq("assigned_driver_profile_id", driver.id)
+      .order("requested_at", { ascending: false }).limit(30);
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+    setRideHistory((data ?? []) as DriverRideHistory[]);
+  }
+
+  async function openNavigation(latitude: number, longitude: number) {
+    const url = "https://www.google.com/maps/dir/?api=1&destination=" + latitude + "," + longitude + "&travelmode=driving";
+    try { await Linking.openURL(url); }
+    catch { Alert.alert("Navigation", "Impossible d'ouvrir l'application de cartes sur cet appareil."); }
   }
 
   async function saveDriverDetails() {
@@ -318,11 +345,23 @@ export default function App() {
             <Text style={styles.hint}>Référence : {activeRide.id.slice(0, 8)}</Text>
             <Text style={styles.hint}>Prise en charge : {activeRide.pickup_lat.toFixed(5)}, {activeRide.pickup_lng.toFixed(5)}</Text>
             <Text style={styles.hint}>Destination : {activeRide.destination_lat.toFixed(5)}, {activeRide.destination_lng.toFixed(5)}</Text>
+            {activeRide.status === "assigned" || activeRide.status === "driver_arriving" ? <Action label="Naviguer vers le client" onPress={() => openNavigation(activeRide.pickup_lat, activeRide.pickup_lng)} secondary /> : null}
+            {activeRide.status === "arrived" || activeRide.status === "in_progress" ? <Action label="Naviguer vers la destination" onPress={() => openNavigation(activeRide.destination_lat, activeRide.destination_lng)} secondary /> : null}
             {activeRide.status === "assigned" ? <Action label="Je suis en route" onPress={() => updateRideStatus("driver_arriving")} disabled={busy} /> : null}
             {activeRide.status === "driver_arriving" ? <Action label="Je suis arrivé au point de prise en charge" onPress={() => updateRideStatus("arrived")} disabled={busy} /> : null}
             {activeRide.status === "arrived" ? <Action label="Démarrer la course" onPress={() => updateRideStatus("in_progress")} disabled={busy} /> : null}
             {activeRide.status === "in_progress" ? <Action label="Terminer la course" onPress={() => updateRideStatus("completed")} disabled={busy} /> : null}
           </View> : null}
+          <View style={styles.panel}>
+            <Text style={styles.section}>Historique des courses</Text>
+            <Action label="Actualiser l'historique" onPress={loadRideHistory} disabled={busy} secondary />
+            {rideHistory.length === 0 ? <Text style={styles.hint}>Aucune course enregistrée pour ce compte.</Text> : rideHistory.map(ride => <View key={ride.id} style={styles.offer}>
+              <Text style={styles.offerTitle}>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — {({completed:"Terminée",cancelled_by_driver:"Annulée par vous",cancelled_by_passenger:"Annulée par le client",incident_review:"En vérification",in_progress:"En cours",arrived:"Arrivé",driver_arriving:"En route",assigned:"Attribuée"} as Record<string,string>)[ride.status] ?? ride.status}</Text>
+              <Text style={styles.hint}>Réf. {ride.id.slice(0,8)} · {new Date(ride.completed_at ?? ride.requested_at).toLocaleString()}</Text>
+              {ride.fare_estimate_gmd != null ? <Text style={styles.hint}>Tarif estimé : {Number(ride.fare_estimate_gmd).toFixed(0)} {ride.currency || "GMD"} (non confirmé comme revenu)</Text> : null}
+            </View>)}
+            <Text style={styles.hint}>Les revenus, commissions et paiements ne sont pas encore configurés. Les estimations de course ne sont pas des gains versés.</Text>
+          </View>
           <View style={styles.panel}>
             <Text style={styles.section}>Offres de course ({offers.length})</Text>
             {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
