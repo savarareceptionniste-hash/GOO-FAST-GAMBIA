@@ -67,9 +67,11 @@ Deno.serve(async req=>{
    if(typeof b.rideId!=="string"||!["driver_arriving","arrived"].includes(b.status))return json({error:"Valid rideId and status required"},400);
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
    const {data:r,error:re}=await admin.from("rides").select("id,status,assigned_driver_profile_id").eq("id",b.rideId).eq("assigned_driver_profile_id",d.id).maybeSingle();if(re)throw re;if(!r)return json({error:"Ride does not belong to this driver"},403);
-   const allowed=(r.status==="assigned"&&b.status==="driver_arriving")||(r.status==="driver_arriving"&&b.status==="arrived");if(!allowed)return json({error:"Invalid ride status transition"},409);
-   const {error:ue}=await admin.from("rides").update({status:b.status,updated_at:new Date().toISOString()}).eq("id",r.id).eq("assigned_driver_profile_id",d.id);if(ue)throw ue;
+   const allowed=(r.status==="assigned"&&b.status==="driver_arriving")||(r.status==="driver_arriving"&&b.status==="arrived")||(r.status==="arrived"&&b.status==="in_progress")||(r.status==="in_progress"&&b.status==="completed");if(!allowed)return json({error:"Invalid ride status transition"},409);
+   const updates:Record<string,unknown>={status:b.status,updated_at:new Date().toISOString()};if(b.status==="in_progress")updates.started_at=new Date().toISOString();if(b.status==="completed")updates.completed_at=new Date().toISOString();
+   const {data:updated,error:ue}=await admin.from("rides").update(updates).eq("id",r.id).eq("assigned_driver_profile_id",d.id).eq("status",r.status).select("id").maybeSingle();if(ue)throw ue;if(!updated)return json({error:"Ride status changed; refresh and try again"},409);
    await admin.from("ride_events").insert({ride_id:r.id,actor_user_id:u.id,event_type:b.status,event_data:{source:"driver_app"}});
+   if(b.status==="completed")await admin.from("driver_profiles").update({availability:"offline",updated_at:new Date().toISOString()}).eq("id",d.id);
    return json({updated:true,status:b.status});
   }
   if(b.action==="get_offers"){
