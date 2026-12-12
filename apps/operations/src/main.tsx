@@ -51,7 +51,7 @@ type DashboardData = {
   counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
 
-type Tab = "clients" | "drivers" | "vehicles" | "support" | "audit";
+type Tab = "clients" | "drivers" | "vehicles" | "support" | "audit" | "rides" | "zones";
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -109,7 +109,7 @@ function App() {
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
         supabase.from("rides").select("id,passenger_user_id,assigned_driver_profile_id,assigned_vehicle_id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,pickup_lat,pickup_lng,destination_lat,destination_lng").order("requested_at", { ascending: false }).limit(100),
         supabase.from("incident_reports").select("id,category,status,created_at").order("created_at", { ascending: false }).limit(8),
-        supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(8),
+        supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(100),
         supabase.from("profiles").select("id", { count: "exact", head: true }).eq("account_role", "passenger"),
         supabase.from("driver_profiles").select("id", { count: "exact", head: true }),
         supabase.from("vehicles").select("id", { count: "exact", head: true }),
@@ -328,6 +328,7 @@ function App() {
         <button className={tab === "vehicles" ? "tab active" : "tab"} onClick={() => setTab("vehicles")}>Véhicules ({data.vehicles.length})</button>
         <button className={tab === "support" ? "tab active" : "tab"} onClick={() => setTab("support")}>Assistance ({data.counts.incidents})</button>
         <button className={tab === "audit" ? "tab active" : "tab"} onClick={() => setTab("audit")}>Journal d'audit ({data.audit.length})</button>
+        <button className={tab === "zones" ? "tab active" : "tab"} onClick={() => setTab("zones")}>Zones ({data.counts.zones})</button>
       </nav>
       {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Consultez les informations autorisées, les courses et les signalements de chaque client.</p></div></div>
         {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>Identifiant du compte</th><th>Dossier</th></tr></thead><tbody>
@@ -426,10 +427,16 @@ function App() {
         {data.audit.length === 0 ? <p>Aucune décision enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Administrateur (UUID)</th><th>Objet</th><th>Identifiant</th><th>Ancien statut</th><th>Nouveau statut</th><th>Motif</th></tr></thead><tbody>
           {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : "Véhicule"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
         </tbody></table></div>}
+      {tab === "zones" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Zones de service YOUGO</h2><p>Consultation des zones configurées et de leur état d’activation.</p></div></div>
+        {data.zones.length === 0 ? <p>Aucune zone configurée.</p> : <div className="table-wrap"><table><thead><tr><th>Nom de la zone</th><th>État</th><th>Créée le</th><th>Identifiant</th></tr></thead><tbody>
+          {data.zones.map(zone => <tr key={String(zone.id)}><td>{String(zone.name || "—")}</td><td><Status value={zone.is_active ? "approved" : "suspended"} /></td><td>{formatDate(String(zone.created_at))}</td><td className="mono">{String(zone.id)}</td></tr>)}
+        </tbody></table></div>}
+        <p className="footnote">La modification ou l’activation des zones n’est pas encore disponible dans cette interface ; aucune configuration n’a été modifiée.</p>
+      </section>}
       </section>}
       <section className="grid secondary-panels">
         <DataPanel title="Incidents récents" rows={data.incidents} fields={["category", "status", "created_at"]} />
-        <DataPanel title="Zones de service" rows={data.zones} fields={["name", "is_active"]} />
+
       </section>
       <p className="footnote">Les changements de statut sont exécutés par une fonction SQL qui vérifie le rôle administrateur et écrit le journal dans la même transaction. Les clés secrètes ne sont pas exposées au navigateur.</p>
     </>}
