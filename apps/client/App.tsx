@@ -7,6 +7,7 @@ import * as Sharing from "expo-sharing";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
+type SavedAddress = { id: string; label: string; address: string; latitude: number; longitude: number };
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string; pickup_lat?: number; pickup_lng?: number; destination_lat?: number; destination_lng?: number; fare_estimate_gmd?: number | string | null; currency?: string; completed_at?: string | null; cancelled_at?: string | null };
 type RideEvent = { id: string; event_type: string; created_at: string };
 type RideConfirmation = { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null };
@@ -64,6 +65,11 @@ const ENGLISH: Record<string, string> = {
   "Statut": "Status", "Référence : ": "Reference: ", "Immatriculation": "Registration number",
   "Estimation uniquement — ce reçu ne constitue pas une preuve de paiement.": "Estimate only — this receipt is not proof of payment.",
   "Télécharger / partager le PDF": "Download / share PDF", "Préparation du reçu PDF…": "Preparing PDF receipt…",
+  "Enregistrer une adresse": "Save an address", "Nom (ex. Domicile)": "Name (e.g. Home)", "Adresse complète": "Full address",
+  "Ajouter cette adresse": "Add this address", "Mes adresses enregistrées": "My saved addresses", "Aucune adresse enregistrée.": "No saved addresses.",
+  "Utiliser pour la destination": "Use as destination", "Supprimer": "Delete", "Adresse enregistrée": "Address saved",
+  "Impossible d’enregistrer cette adresse.": "Could not save this address.", "Adresse introuvable. Vérifiez le texte saisi.": "Address not found. Check the address you entered.",
+  "Enregistrez votre domicile, votre travail ou vos lieux fréquents.": "Save your home, work, or frequent places.",
   "Le partage de fichiers n’est pas disponible sur cet appareil.": "File sharing is not available on this device.",
   "Impossible de créer le reçu PDF. Réessayez.": "Could not create the PDF receipt. Please try again.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
@@ -140,6 +146,10 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [menuSection, setMenuSection] = useState<string | null>(null);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [savedAddressLabel, setSavedAddressLabel] = useState("");
+  const [savedAddressQuery, setSavedAddressQuery] = useState("");
+  const [savingAddress, setSavingAddress] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -234,6 +244,65 @@ export default function App() {
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
   }, [menuSection, session, accountRole, language]);
+
+  useEffect(() => {
+    if (menuSection !== "Adresses" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    AsyncStorage.getItem(`yougo.client.addresses.${session.user.id}`)
+      .then(raw => {
+        if (!active) return;
+        const parsed = raw ? JSON.parse(raw) : [];
+        setSavedAddresses(Array.isArray(parsed) ? parsed.filter(item =>
+          item && typeof item.id === "string" && typeof item.label === "string" &&
+          typeof item.address === "string" && Number.isFinite(item.latitude) && Number.isFinite(item.longitude)
+        ) : []);
+      })
+      .catch(() => { if (active) setSavedAddresses([]); });
+    return () => { active = false; };
+  }, [menuSection, session, accountRole]);
+
+  async function persistSavedAddresses(next: SavedAddress[]) {
+    if (!session) return;
+    await AsyncStorage.setItem(`yougo.client.addresses.${session.user.id}`, JSON.stringify(next));
+    setSavedAddresses(next);
+  }
+
+  async function addSavedAddress() {
+    const label = savedAddressLabel.trim();
+    const address = savedAddressQuery.trim();
+    if (!label || !address || savingAddress || !session) return;
+    setSavingAddress(true);
+    try {
+      const results = await Location.geocodeAsync(address);
+      if (!results.length) throw new Error(t(language, "Adresse introuvable. Vérifiez le texte saisi."));
+      if (savedAddresses.length >= 10) throw new Error(t(language, "Vous pouvez enregistrer jusqu’à 10 adresses."));
+      const point = results[0];
+      const next = [...savedAddresses, {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        label, address, latitude: point.latitude, longitude: point.longitude
+      }];
+      await persistSavedAddresses(next);
+      setSavedAddressLabel("");
+      setSavedAddressQuery("");
+      Alert.alert(t(language, "Adresse enregistrée"), label);
+    } catch (error) {
+      Alert.alert(t(language, "Adresses"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer cette adresse."));
+    } finally { setSavingAddress(false); }
+  }
+
+  async function deleteSavedAddress(id: string) {
+    try { await persistSavedAddresses(savedAddresses.filter(item => item.id !== id)); }
+    catch { Alert.alert(t(language, "Adresses"), t(language, "Impossible d’enregistrer cette adresse.")); }
+  }
+
+  function useSavedAddress(item: SavedAddress) {
+    setDestQuery(item.address);
+    setSelectedDestination(item.address);
+    setDestLat(String(item.latitude));
+    setDestLng(String(item.longitude));
+    setMenuSection(null);
+    setShowMenu(false);
+  }
 
   async function toggleHistoryRide(ride: Ride) {
     if (expandedHistoryRideId === ride.id) { setExpandedHistoryRideId(null); return; }
@@ -550,6 +619,27 @@ export default function App() {
             </View>
             {menuSection ? (
               <View>
+                {menuSection === "Adresses" ? (
+                  <View>
+                    <Text style={styles.hint}>{t(language, "Enregistrez votre domicile, votre travail ou vos lieux fréquents.")}</Text>
+                    <Text style={styles.label}>{t(language, "Enregistrer une adresse")}</Text>
+                    <TextInput style={styles.input} placeholder={t(language, "Nom (ex. Domicile)")} value={savedAddressLabel} onChangeText={setSavedAddressLabel} editable={!savingAddress} maxLength={40} />
+                    <TextInput style={styles.input} placeholder={t(language, "Adresse complète")} value={savedAddressQuery} onChangeText={setSavedAddressQuery} editable={!savingAddress} multiline />
+                    <Action label={savingAddress ? "…" : t(language, "Ajouter cette adresse")} onPress={addSavedAddress} disabled={savingAddress || !savedAddressLabel.trim() || !savedAddressQuery.trim() || savedAddresses.length >= 10} />
+                    <Text style={styles.label}>{t(language, "Mes adresses enregistrées")} ({savedAddresses.length}/10)</Text>
+                    {savedAddresses.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune adresse enregistrée.")}</Text> : null}
+                    {savedAddresses.map(item => (
+                      <View key={item.id} style={styles.historyRide}>
+                        <Text style={styles.rideStatus}>{item.label}</Text>
+                        <Text style={styles.hint}>{item.address}</Text>
+                        <View style={styles.row}>
+                          <Action label={t(language, "Utiliser pour la destination")} onPress={() => useSavedAddress(item)} />
+                          <Action label={t(language, "Supprimer")} onPress={() => deleteSavedAddress(item.id)} secondary />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
                 {menuSection === "Historique" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Historique de mes courses")}</Text>
