@@ -22,7 +22,7 @@ const ENGLISH: Record<string, string> = {
   "Appeler le chauffeur": "Call the driver",
   "Coordonnées du trajet indisponibles.": "Ride coordinates are unavailable.",
   "Numéro du chauffeur indisponible.": "Driver phone number is unavailable.",
-  "Impossible d’ouvrir l’application téléphone.": "Could not open the phone app.",
+  "Impossible d’ouvrir l’application demandée.": "Could not open the requested app.",
   "Détails du trajet": "Ride details",
   "Actions rapides": "Quick actions",
   "Modifier": "Edit",
@@ -856,7 +856,7 @@ export default function App() {
     const url = "https://www.google.com/maps/dir/?api=1&origin=" + pickupLat + "," + pickupLng +
       "&destination=" + destinationLat + "," + destinationLng + "&travelmode=driving";
     try { await Linking.openURL(url); }
-    catch { Alert.alert(t(language, "Trajet"), t(language, "Impossible d’ouvrir l’application téléphone.")); }
+    catch { Alert.alert(t(language, "Trajet"), t(language, "Impossible d’ouvrir l’application demandée.")); }
   }
 
   async function callRideDriver(ride: Ride) {
@@ -866,7 +866,7 @@ export default function App() {
       return;
     }
     try { await Linking.openURL("tel:" + phone.replace(/[^0-9+]/g, "")); }
-    catch { Alert.alert(t(language, "Informations du chauffeur"), t(language, "Impossible d’ouvrir l’application téléphone.")); }
+    catch { Alert.alert(t(language, "Informations du chauffeur"), t(language, "Impossible d’ouvrir l’application demandée.")); }
   }
 
   async function shareRideReceiptPdf(ride: Ride) {
