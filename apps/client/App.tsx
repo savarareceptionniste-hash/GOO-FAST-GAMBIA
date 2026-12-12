@@ -5,7 +5,7 @@ import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
-type Ride = { id: string; status: string; vehicle_category: string; created_at: string };
+type Ride = { id: string; status: string; vehicle_category: string; created_at: string; pickup_lat?: number; pickup_lng?: number; destination_lat?: number; destination_lng?: number; fare_estimate_gmd?: number | string | null; currency?: string; completed_at?: string | null; cancelled_at?: string | null };
 type RideEvent = { id: string; event_type: string; created_at: string };
 type RideConfirmation = { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null };
 type RideTracking = { latitude: number; longitude: number; recordedAt: string; distanceMeters: number | null };
@@ -52,6 +52,10 @@ const ENGLISH: Record<string, string> = {
   "En attente des nouvelles informations du chauffeur.": "Waiting for new information from the driver.",
   "Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.": "The status updates automatically. The driver's live location is not available in this version yet.",
   "Mes dernières courses": "My recent rides", "Aucune course pour le moment.": "No rides yet.",
+  "Historique de mes courses": "My ride history", "Chargement de votre historique…": "Loading your ride history…",
+  "Aucune course enregistrée.": "No rides recorded.", "Voir les détails": "View details", "Masquer les détails": "Hide details",
+  "Point de prise en charge": "Pickup location", "Destination": "Destination", "Tarif estimé": "Estimated fare",
+  "Date de la course": "Ride date", "Adresse non disponible": "Address unavailable", "Actualiser": "Refresh",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
   "Demande enregistrée, mais aucun chauffeur admissible n’est disponible pour le moment.": "Request saved, but no eligible driver is available right now.",
   "Demande envoyée. Recherche d’un chauffeur en cours.": "Request sent. Searching for a driver.",
@@ -142,6 +146,10 @@ export default function App() {
   const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [rideConfirmation, setRideConfirmation] = useState<RideConfirmation | null>(null);
   const [rideTracking, setRideTracking] = useState<RideTracking | null>(null);
+  const [historyRides, setHistoryRides] = useState<Ride[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [expandedHistoryRideId, setExpandedHistoryRideId] = useState<string | null>(null);
+  const [historyAddresses, setHistoryAddresses] = useState<Record<string, { pickup: string; destination: string }>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const searchPulse = useRef(new Animated.Value(0.94)).current;
@@ -194,6 +202,48 @@ export default function App() {
       .finally(() => { if (active) setRoleLoading(false); });
     return () => { active = false; };
   }, [session]);
+
+  useEffect(() => {
+    if (menuSection !== "Historique" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    setHistoryLoading(true);
+    supabase.from("rides")
+      .select("id,status,vehicle_category,created_at,pickup_lat,pickup_lng,destination_lat,destination_lng,fare_estimate_gmd,currency,completed_at,cancelled_at")
+      .eq("passenger_user_id", session.user.id)
+      .order("created_at", { ascending: false }).limit(50)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setHistoryRides([]);
+          Alert.alert(t(language, "Historique de mes courses"), error.message);
+        } else setHistoryRides((data ?? []) as Ride[]);
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [menuSection, session, accountRole, language]);
+
+  async function toggleHistoryRide(ride: Ride) {
+    if (expandedHistoryRideId === ride.id) { setExpandedHistoryRideId(null); return; }
+    setExpandedHistoryRideId(ride.id);
+    if (historyAddresses[ride.id]) return;
+    try {
+      const [pickup, destination] = await Promise.all([
+        Location.reverseGeocodeAsync({ latitude: Number(ride.pickup_lat), longitude: Number(ride.pickup_lng) }),
+        Location.reverseGeocodeAsync({ latitude: Number(ride.destination_lat), longitude: Number(ride.destination_lng) })
+      ]);
+      const formatPlace = (place: Location.LocationGeocodedAddress | undefined) =>
+        place ? [place.name, place.street, place.district, place.city, place.region].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(", ") : "";
+      setHistoryAddresses(current => ({
+        ...current,
+        [ride.id]: {
+          pickup: formatPlace(pickup[0]) || t(language, "Adresse non disponible"),
+          destination: formatPlace(destination[0]) || t(language, "Adresse non disponible")
+        }
+      }));
+    } catch {
+      setHistoryAddresses(current => ({ ...current, [ride.id]: { pickup: t(language, "Adresse non disponible"), destination: t(language, "Adresse non disponible") } }));
+    }
+  }
 
   useEffect(() => {
     if (!session || !(accountRole === "passenger" || accountRole === "admin")) { setRides([]); setRideEvents([]); return; }
@@ -392,17 +442,47 @@ export default function App() {
             </View>
             {menuSection ? (
               <View>
-                <Text style={styles.hint}>{menuSection === "Mon profil"
-                  ? t(language, "Consultez les informations de votre compte. La modification du profil sera intégrée dans cet espace client.")
-                  : menuSection === "Historique"
-                    ? t(language, "Vos courses récentes sont affichées sur le tableau de bord client.")
-                    : menuSection === "Paramètres"
-                      ? t(language, "Gérez la langue et les préférences de l’application.")
-                      : menuSection === "Modes de paiement"
-                        ? t(language, "Paiement en espèces disponible. Le paiement électronique n’est pas encore activé.")
-                        : t(language, "Cette rubrique est prévue dans YOUGO Client et sera activée lorsque son service sera prêt.")}</Text>
-                {menuSection === "Paramètres" ? <Action label={t(language, "Ouvrir les paramètres")} onPress={() => { setShowMenu(false); setShowSettings(true); }} /> : null}
-                {menuSection === "Historique" ? <Text style={styles.hint}>{t(language, "Consultez la section Mes dernières courses sur l’accueil client.")}</Text> : null}
+                {menuSection === "Historique" ? (
+                  <View>
+                    <Text style={styles.hint}>{t(language, "Historique de mes courses")}</Text>
+                    {historyLoading ? <ActivityIndicator style={{ marginVertical: 18 }} color="#F5A623" /> : null}
+                    {!historyLoading && historyRides.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune course enregistrée.")}</Text> : null}
+                    {historyRides.map(ride => (
+                      <View key={ride.id} style={styles.historyRide}>
+                        <View style={styles.historyRideTop}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.rideStatus}>{rideStatusLabel(ride.status, language)}</Text>
+                            <Text style={styles.hint}>{ride.vehicle_category === "tuk_tuk" ? t(language, "Tuk Tuk") : t(language, "Voiture")} · {new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")}</Text>
+                            <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
+                          </View>
+                          {ride.fare_estimate_gmd != null ? <Text style={styles.historyFare}>{Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} GMD</Text> : null}
+                        </View>
+                        <Action label={expandedHistoryRideId === ride.id ? t(language, "Masquer les détails") : t(language, "Voir les détails")} onPress={() => toggleHistoryRide(ride)} secondary />
+                        {expandedHistoryRideId === ride.id ? (
+                          <View style={styles.historyDetails}>
+                            <Text style={styles.label}>{t(language, "Point de prise en charge")}</Text>
+                            <Text style={styles.hint}>{historyAddresses[ride.id]?.pickup ?? t(language, "Chargement de votre historique…")}</Text>
+                            <Text style={styles.label}>{t(language, "Destination")}</Text>
+                            <Text style={styles.hint}>{historyAddresses[ride.id]?.destination ?? t(language, "Chargement de votre historique…")}</Text>
+                            {ride.fare_estimate_gmd == null ? <Text style={styles.hint}>{t(language, "Tarif estimé")}: —</Text> : <Text style={styles.hint}>{t(language, "Tarif estimé")}: {Number(ride.fare_estimate_gmd).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} GMD</Text>}
+                          </View>
+                        ) : null}
+                      </View>
+                    ))}
+                    <Action label={t(language, "Actualiser")} onPress={() => setMenuSection("Historique")} secondary />
+                  </View>
+                ) : (
+                  <View>
+                    <Text style={styles.hint}>{menuSection === "Mon profil"
+                      ? t(language, "Consultez les informations de votre compte. La modification du profil sera intégrée dans cet espace client.")
+                      : menuSection === "Paramètres"
+                        ? t(language, "Gérez la langue et les préférences de l’application.")
+                        : menuSection === "Modes de paiement"
+                          ? t(language, "Paiement en espèces disponible. Le paiement électronique n’est pas encore activé.")
+                          : t(language, "Cette rubrique est prévue dans YOUGO Client et sera activée lorsque son service sera prêt.")}</Text>
+                    {menuSection === "Paramètres" ? <Action label={t(language, "Ouvrir les paramètres")} onPress={() => { setShowMenu(false); setShowSettings(true); }} /> : null}
+                  </View>
+                )}
               </View>
             ) : (
               <View>
@@ -633,5 +713,7 @@ const styles = StyleSheet.create({
   hint: { color: "#667085", fontSize: 13, lineHeight: 19, marginTop: 4 }, status: { color: "#175CD3", marginTop: 12, lineHeight: 21 },
   signed: { color: "#475467", marginBottom: 14 }, ride: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#EAECF0" },
   rideStatus: { color: "#101828", fontWeight: "800" }, event: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: "#EAECF0" },
+  historyRide: { paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#EAECF0" }, historyRideTop: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  historyFare: { color: "#8A5100", fontWeight: "900", fontSize: 14 }, historyDetails: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: "#F8FAFC" },
   eventTitle: { color: "#344054", fontWeight: "700" }, footer: { color: "#98A2B3", fontSize: 12, lineHeight: 18, marginTop: 16 }
 });
