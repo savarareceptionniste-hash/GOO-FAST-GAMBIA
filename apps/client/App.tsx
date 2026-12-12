@@ -163,6 +163,7 @@ const ENGLISH: Record<string, string> = {
   "Le nouveau mot de passe doit contenir au moins 8 caractères.": "The new password must contain at least 8 characters.",
   "Saisissez votre mot de passe actuel.": "Enter your current password.",
   "Impossible de modifier le mot de passe.": "Could not update password.",
+  "Impossible de vérifier le compte actuel.": "Could not verify the current account.",
   "Renvoyer l’e-mail de confirmation": "Resend confirmation email",
   "E-mail de confirmation envoyé. Vérifiez votre boîte de réception.": "Confirmation email sent. Check your inbox.",
   "Impossible d’envoyer l’e-mail de confirmation.": "Could not send the confirmation email.",
@@ -805,10 +806,15 @@ export default function App() {
     }
     setSecurityPasswordBusy(true);
     try {
-      const { error } = await supabase.auth.updateUser({
-        password: securityNewPassword,
-        current_password: securityCurrentPassword
+      const { data: verified, error: verifyError } = await supabase.auth.signInWithPassword({
+        email: session.user.email,
+        password: securityCurrentPassword
       });
+      if (verifyError) throw verifyError;
+      if (verified.user?.id !== session.user.id) {
+        throw new Error(t(language, "Impossible de vérifier le compte actuel."));
+      }
+      const { error } = await supabase.auth.updateUser({ password: securityNewPassword });
       if (error) throw error;
       setSecurityCurrentPassword(""); setSecurityNewPassword(""); setSecurityConfirmPassword("");
       Alert.alert(t(language, "Protection du compte"), t(language, "Mot de passe mis à jour."));
@@ -1564,7 +1570,6 @@ export default function App() {
                     <TextInput style={styles.input} value={securityNewPassword} onChangeText={setSecurityNewPassword} placeholder={t(language, "Nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
                     <TextInput style={styles.input} value={securityConfirmPassword} onChangeText={setSecurityConfirmPassword} placeholder={t(language, "Confirmer le nouveau mot de passe")} secureTextEntry autoCapitalize="none" editable={!securityPasswordBusy} />
                     <Action label={securityPasswordBusy ? "…" : t(language, "Mettre à jour le mot de passe")} onPress={updateAccountPassword} disabled={securityPasswordBusy || !securityCurrentPassword || !securityNewPassword || !securityConfirmPassword} />
-                      <Text style={styles.hint}>{t(language, "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.")}</Text>
                     </View>
                     <Text style={styles.label}>{t(language, "Partager mon trajet")}</Text>
                     <Text style={styles.hint}>{t(language, "Choisissez une course pour partager ses informations avec un proche.")}</Text>
