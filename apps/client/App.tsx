@@ -7,7 +7,7 @@ import * as Sharing from "expo-sharing";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
-type SavedAddress = { id: string; label: string; address: string; latitude: number; longitude: number };
+type SavedAddress = { id: string; label: string; address: string; latitude: number; longitude: number; favorite?: boolean };
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string; pickup_lat?: number; pickup_lng?: number; destination_lat?: number; destination_lng?: number; fare_estimate_gmd?: number | string | null; currency?: string; completed_at?: string | null; cancelled_at?: string | null };
 type RideEvent = { id: string; event_type: string; created_at: string };
 type RideConfirmation = { driverName: string | null; driverPhone: string | null; vehicleCategory: string; vehicleMake: string | null; vehicleModel: string | null; registrationNumber: string | null };
@@ -18,6 +18,15 @@ type AccountRole = "admin" | "passenger" | "driver";
 const ENGLISH: Record<string, string> = {
   "Connectez-vous pour commander un trajet.": "Sign in to request a ride.",
   "Votre trajet commence ici": "Your ride starts here",
+  "Modifier": "Edit",
+  "Mettre à jour cette adresse": "Update this address",
+  "Annuler la modification": "Cancel editing",
+  "Adresse modifiée": "Address updated",
+  "Adresse favorite": "Favorite address",
+  "Retirer des favoris": "Remove from favorites",
+  "Ajouter aux favoris": "Add to favorites",
+  "Favoris en premier": "Favorites first",
+  "Enregistrez et retrouvez vos lieux favoris.": "Save and quickly find your favorite places.",
   "Informations personnelles": "Personal information",
   "Modifier mes informations": "Edit my information",
   "Téléphone": "Phone",
@@ -335,6 +344,7 @@ export default function App() {
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [savedAddressLabel, setSavedAddressLabel] = useState("");
   const [savedAddressQuery, setSavedAddressQuery] = useState("");
+  const [editingSavedAddressId, setEditingSavedAddressId] = useState<string | null>(null);
   const [savingAddress, setSavingAddress] = useState(false);
   const [supportRideId, setSupportRideId] = useState("");
   const [supportIssueType, setSupportIssueType] = useState("Problème avec le chauffeur");
@@ -727,6 +737,48 @@ export default function App() {
     } catch (error) {
       Alert.alert(t(language, "Adresses"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer cette adresse."));
     } finally { setSavingAddress(false); }
+  }
+
+  function startEditingSavedAddress(item: SavedAddress) {
+    setEditingSavedAddressId(item.id);
+    setSavedAddressLabel(item.label);
+    setSavedAddressQuery(item.address);
+  }
+
+  function cancelEditingSavedAddress() {
+    setEditingSavedAddressId(null);
+    setSavedAddressLabel("");
+    setSavedAddressQuery("");
+  }
+
+  async function updateSavedAddress() {
+    const label = savedAddressLabel.trim();
+    const address = savedAddressQuery.trim();
+    if (!editingSavedAddressId || !label || !address || savingAddress) return;
+    setSavingAddress(true);
+    try {
+      const results = await Location.geocodeAsync(address);
+      if (!results.length) throw new Error(t(language, "Adresse introuvable. Vérifiez le texte saisi."));
+      const point = results[0];
+      const next = savedAddresses.map(item => item.id === editingSavedAddressId
+        ? { ...item, label, address, latitude: point.latitude, longitude: point.longitude }
+        : item);
+      await persistSavedAddresses(next);
+      cancelEditingSavedAddress();
+      Alert.alert(t(language, "Adresse modifiée"), label);
+    } catch (error) {
+      Alert.alert(t(language, "Adresses"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer cette adresse."));
+    } finally { setSavingAddress(false); }
+  }
+
+  async function toggleSavedAddressFavorite(item: SavedAddress) {
+    try {
+      await persistSavedAddresses(savedAddresses.map(address => address.id === item.id
+        ? { ...address, favorite: !address.favorite }
+        : address));
+    } catch {
+      Alert.alert(t(language, "Adresses"), t(language, "Impossible d’enregistrer cette adresse."));
+    }
   }
 
   async function deleteSavedAddress(id: string) {
@@ -1343,18 +1395,28 @@ export default function App() {
                 {menuSection === "Adresses" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Enregistrez votre domicile, votre travail ou vos lieux fréquents.")}</Text>
-                    <Text style={styles.label}>{t(language, "Enregistrer une adresse")}</Text>
+                    <Text style={styles.label}>{t(language, editingSavedAddressId ? "Modifier" : "Enregistrer une adresse")}</Text>
                     <TextInput style={styles.input} placeholder={t(language, "Nom (ex. Domicile)")} value={savedAddressLabel} onChangeText={setSavedAddressLabel} editable={!savingAddress} maxLength={40} />
                     <TextInput style={styles.input} placeholder={t(language, "Adresse complète")} value={savedAddressQuery} onChangeText={setSavedAddressQuery} editable={!savingAddress} multiline />
-                    <Action label={savingAddress ? "…" : t(language, "Ajouter cette adresse")} onPress={addSavedAddress} disabled={savingAddress || !savedAddressLabel.trim() || !savedAddressQuery.trim() || savedAddresses.length >= 10} />
+                    {editingSavedAddressId ? (
+                      <View>
+                        <Action label={savingAddress ? "…" : t(language, "Mettre à jour cette adresse")} onPress={updateSavedAddress} disabled={savingAddress || !savedAddressLabel.trim() || !savedAddressQuery.trim()} />
+                        <Action label={t(language, "Annuler la modification")} onPress={cancelEditingSavedAddress} secondary disabled={savingAddress} />
+                      </View>
+                    ) : (
+                      <Action label={savingAddress ? "…" : t(language, "Ajouter cette adresse")} onPress={addSavedAddress} disabled={savingAddress || !savedAddressLabel.trim() || !savedAddressQuery.trim() || savedAddresses.length >= 10} />
+                    )}
                     <Text style={styles.label}>{t(language, "Mes adresses enregistrées")} ({savedAddresses.length}/10)</Text>
                     {savedAddresses.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune adresse enregistrée.")}</Text> : null}
-                    {savedAddresses.map(item => (
+                    {savedAddresses.slice().sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite))).map(item => (
                       <View key={item.id} style={styles.historyRide}>
-                        <Text style={styles.rideStatus}>{item.label}</Text>
+                        <Text style={styles.rideStatus}>{item.favorite ? "★ " : ""}{item.label}</Text>
+                        <Text style={styles.hint}>{item.favorite ? t(language, "Adresse favorite") : ""}</Text>
                         <Text style={styles.hint}>{item.address}</Text>
                         <View style={styles.row}>
                           <Action label={t(language, "Utiliser pour la destination")} onPress={() => useSavedAddress(item)} />
+                          <Action label={t(language, item.favorite ? "Retirer des favoris" : "Ajouter aux favoris")} onPress={() => toggleSavedAddressFavorite(item)} secondary />
+                          <Action label={t(language, "Modifier")} onPress={() => startEditingSavedAddress(item)} secondary />
                           <Action label={t(language, "Supprimer")} onPress={() => deleteSavedAddress(item.id)} secondary />
                         </View>
                       </View>
