@@ -477,19 +477,26 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  async function saveLocalPreference(key: string, value: string) {
-    try { await AsyncStorage.setItem(key, value); }
-    catch { Alert.alert(t(language, "Paramètres"), t(language, "Impossible d’enregistrer cette préférence.")); }
+  async function saveLocalPreference(key: string, value: string): Promise<boolean> {
+    try {
+      await AsyncStorage.setItem(key, value);
+      return true;
+    } catch {
+      Alert.alert(t(language, "Paramètres"), t(language, "Impossible d’enregistrer cette préférence."));
+      return false;
+    }
   }
   async function changePreferredVehicle(vehicle: "car" | "tuk_tuk") {
-    setPreferredVehicle(vehicle); setCategory(vehicle);
-    await saveLocalPreference("yougo.client.preferredVehicle", vehicle);
+    if (await saveLocalPreference("yougo.client.preferredVehicle", vehicle)) {
+      setPreferredVehicle(vehicle);
+      setCategory(vehicle);
+    }
   }
   async function changeRideNotifications(enabled: boolean) {
-    setNotifyRideUpdates(enabled); await saveLocalPreference("yougo.client.notifyRideUpdates", String(enabled));
+    if (await saveLocalPreference("yougo.client.notifyRideUpdates", String(enabled))) setNotifyRideUpdates(enabled);
   }
   async function changeOfferNotifications(enabled: boolean) {
-    setNotifyOffers(enabled); await saveLocalPreference("yougo.client.notifyOffers", String(enabled));
+    if (await saveLocalPreference("yougo.client.notifyOffers", String(enabled))) setNotifyOffers(enabled);
   }
   useEffect(() => {
     AsyncStorage.getItem("yougo.client.language").then(saved => {
