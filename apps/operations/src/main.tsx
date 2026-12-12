@@ -366,6 +366,8 @@ function SupportInbox({ client, session, onNotice, onError }: {
   const [status, setStatus] = useState("open");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [ticketSearch, setTicketSearch] = useState("");
+  const [ticketStatusFilter, setTicketStatusFilter] = useState("all");
   const loadTickets = useCallback(async () => {
     setLoading(true); onError("");
     try {
@@ -379,6 +381,11 @@ function SupportInbox({ client, session, onNotice, onError }: {
   }, [client, onError, selectedId]);
   useEffect(() => { void loadTickets(); }, [loadTickets]);
   const selected = tickets.find(ticket => ticket.id === selectedId) ?? null;
+  const filteredTickets = tickets.filter(ticket =>
+    (ticketStatusFilter === "all" || ticket.status === ticketStatusFilter) &&
+    [ticket.id, ticket.reporter_user_id, ticket.category, ticket.description, ticket.status]
+      .some(value => value.toLowerCase().includes(ticketSearch.trim().toLowerCase()))
+  );
   useEffect(() => {
     if (!selectedId) { setMessages([]); return; }
     let active = true;
@@ -413,12 +420,21 @@ function SupportInbox({ client, session, onNotice, onError }: {
   return <section className="panel data-panel">
     <div className="panel-heading"><div><h2>Boîte de réception — Assistance YOUGO</h2><p>Consultez les signalements, répondez aux clients et suivez leur statut.</p></div>
       <button className="secondary" onClick={() => void loadTickets()} disabled={loading}>{loading ? "Actualisation…" : "Actualiser"}</button></div>
-    <div className="support-layout"><div className="support-list">
-      {tickets.length === 0 && !loading ? <p>Aucun signalement reçu.</p> : tickets.map(ticket =>
-        <button key={ticket.id} className={selectedId === ticket.id ? "support-ticket selected" : "support-ticket"} onClick={() => setSelectedId(ticket.id)}>
-          <strong>{ticket.category}</strong><span>{ticket.description.slice(0, 100)}</span><small>{formatDate(ticket.created_at)} · {ticket.status}</small>
-          <small className="mono">{ticket.id.slice(0, 8)} · Client {ticket.reporter_user_id.slice(0, 8)}</small>
-        </button>)}
+    <div className="support-layout"><div>
+      <div className="support-filters">
+        <input aria-label="Rechercher un signalement" value={ticketSearch} onChange={event => setTicketSearch(event.target.value)} placeholder="Rechercher un client, motif ou référence…" />
+        <select aria-label="Filtrer par statut" value={ticketStatusFilter} onChange={event => setTicketStatusFilter(event.target.value)}>
+          <option value="all">Tous les statuts</option><option value="open">Ouverts</option><option value="investigating">En cours d’examen</option><option value="resolved">Résolus</option><option value="closed">Fermés</option>
+        </select>
+        <small>{filteredTickets.length} / {tickets.length} signalements</small>
+      </div>
+      <div className="support-list">
+        {tickets.length === 0 && !loading ? <p>Aucun signalement reçu.</p> : filteredTickets.length === 0 ? <p>Aucun signalement ne correspond au filtre.</p> : filteredTickets.map(ticket =>
+          <button key={ticket.id} className={selectedId === ticket.id ? "support-ticket selected" : "support-ticket"} onClick={() => setSelectedId(ticket.id)}>
+            <strong>{ticket.category}</strong><span>{ticket.description.slice(0, 100)}</span><small>{formatDate(ticket.created_at)} · {ticket.status}</small>
+            <small className="mono">{ticket.id.slice(0, 8)} · Client {ticket.reporter_user_id.slice(0, 8)}</small>
+          </button>)}
+      </div>
     </div><div className="support-detail">
       {!selected ? <p>Sélectionnez un signalement pour afficher la conversation.</p> : <>
         <h3>{selected.category}</h3><p>{selected.description}</p>
