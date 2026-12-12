@@ -70,6 +70,7 @@ const ENGLISH: Record<string, string> = {
   "Utiliser pour la destination": "Use as destination", "Supprimer": "Delete", "Adresse enregistrée": "Address saved",
   "Impossible d’enregistrer cette adresse.": "Could not save this address.", "Adresse introuvable. Vérifiez le texte saisi.": "Address not found. Check the address you entered.",
   "Enregistrez votre domicile, votre travail ou vos lieux fréquents.": "Save your home, work, or frequent places.",
+  "Vous pouvez enregistrer jusqu’à 10 adresses.": "You can save up to 10 addresses.",
   "Le partage de fichiers n’est pas disponible sur cet appareil.": "File sharing is not available on this device.",
   "Impossible de créer le reçu PDF. Réessayez.": "Could not create the PDF receipt. Please try again.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
