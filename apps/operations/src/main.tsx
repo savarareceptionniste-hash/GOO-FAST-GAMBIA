@@ -511,8 +511,8 @@ function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; 
 }
 
 
-type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; };
-type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "staff"; message: string; created_at: string; };
+type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; profiles?: { account_role: string } | null; };
+type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "driver" | "staff"; message: string; created_at: string; };
 
 function SupportInbox({ client, session, onNotice, onError }: {
   client: NonNullable<typeof supabase>; session: Session; onNotice: (value: string) => void; onError: (value: string) => void;
@@ -529,7 +529,7 @@ function SupportInbox({ client, session, onNotice, onError }: {
   const loadTickets = useCallback(async () => {
     setLoading(true); onError("");
     try {
-      const { data, error } = await client.from("incident_reports").select("id,ride_id,reporter_user_id,category,description,status,created_at").order("created_at", { ascending: false }).limit(200);
+      const { data, error } = await client.from("incident_reports").select("id,ride_id,reporter_user_id,category,description,status,created_at,profiles:profiles!incident_reports_reporter_user_id_fkey(account_role)").order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       const rows = (data ?? []) as SupportTicket[];
       setTickets(rows);
@@ -561,7 +561,7 @@ function SupportInbox({ client, session, onNotice, onError }: {
       setReply("");
       const { data, error: readError } = await client.from("support_messages").select("id,incident_report_id,author_user_id,author_role,message,created_at").eq("incident_report_id", selected.id).order("created_at", { ascending: true });
       if (readError) throw readError;
-      setMessages((data ?? []) as SupportMessage[]); onNotice("Réponse envoyée au client.");
+      setMessages((data ?? []) as SupportMessage[]); onNotice("Réponse envoyée à l’utilisateur.");
     } catch (err) { onError(err instanceof Error ? err.message : "La réponse n'a pas pu être envoyée."); }
     finally { setSending(false); }
   }
@@ -576,7 +576,7 @@ function SupportInbox({ client, session, onNotice, onError }: {
     finally { setSending(false); }
   }
   return <section className="panel data-panel">
-    <div className="panel-heading"><div><h2>Boîte de réception — Assistance YOUGO</h2><p>Consultez les signalements, répondez aux clients et suivez leur statut.</p></div>
+    <div className="panel-heading"><div><h2>Boîte de réception — Assistance YOUGO</h2><p>Consultez les signalements des clients et des chauffeurs, répondez et suivez leur statut.</p></div>
       <button className="secondary" onClick={() => void loadTickets()} disabled={loading}>{loading ? "Actualisation…" : "Actualiser"}</button></div>
     <div className="support-layout"><div>
       <div className="support-filters">
@@ -590,13 +590,13 @@ function SupportInbox({ client, session, onNotice, onError }: {
         {tickets.length === 0 && !loading ? <p>Aucun signalement reçu.</p> : filteredTickets.length === 0 ? <p>Aucun signalement ne correspond au filtre.</p> : filteredTickets.map(ticket =>
           <button key={ticket.id} className={selectedId === ticket.id ? "support-ticket selected" : "support-ticket"} onClick={() => setSelectedId(ticket.id)}>
             <strong>{ticket.category}</strong><span>{ticket.description.slice(0, 100)}</span><small>{formatDate(ticket.created_at)} · {ticket.status}</small>
-            <small className="mono">{ticket.id.slice(0, 8)} · Client {ticket.reporter_user_id.slice(0, 8)}</small>
+            <small className="mono">{ticket.id.slice(0, 8)} · {ticket.profiles?.account_role === "driver" ? "Chauffeur" : "Client"} {ticket.reporter_user_id.slice(0, 8)}</small>
           </button>)}
       </div>
     </div><div className="support-detail">
       {!selected ? <p>Sélectionnez un signalement pour afficher la conversation.</p> : <>
         <h3>{selected.category}</h3><p>{selected.description}</p>
-        <p className="muted">Client : <span className="mono">{selected.reporter_user_id}</span></p>
+        <p className="muted">{selected.profiles?.account_role === "driver" ? "Chauffeur" : "Client"} : <span className="mono">{selected.reporter_user_id}</span></p>
         <p className="muted">Course : <span className="mono">{selected.ride_id ?? "Demande générale"}</span></p>
         <div className="support-status"><label>Statut<select value={status} onChange={event => setStatus(event.target.value)}>
           <option value="open">Ouvert</option><option value="investigating">En cours d’examen</option><option value="resolved">Résolu</option><option value="closed">Fermé</option>
@@ -604,10 +604,10 @@ function SupportInbox({ client, session, onNotice, onError }: {
         <h3>Conversation</h3><div className="support-messages">
           {messages.length === 0 ? <p>Aucun message supplémentaire.</p> : messages.map(message =>
             <article key={message.id} className={message.author_role === "staff" ? "support-message staff" : "support-message"}>
-              <strong>{message.author_role === "staff" ? "Équipe YOUGO" : "Client"}</strong><p>{message.message}</p><small>{formatDate(message.created_at)}</small>
+              <strong>{message.author_role === "staff" ? "Équipe YOUGO" : message.author_role === "driver" ? "Chauffeur" : "Client"}</strong><p>{message.message}</p><small>{formatDate(message.created_at)}</small>
             </article>)}
         </div>
-        <label>Répondre au client<textarea rows={4} maxLength={5000} value={reply} onChange={event => setReply(event.target.value)} placeholder="Écrivez votre réponse…" /></label>
+        <label>Répondre à l’utilisateur<textarea rows={4} maxLength={5000} value={reply} onChange={event => setReply(event.target.value)} placeholder="Écrivez votre réponse…" /></label>
         <button onClick={() => void sendReply()} disabled={sending || !reply.trim()}>{sending ? "Envoi…" : "Envoyer la réponse"}</button>
       </>}
     </div></div>
