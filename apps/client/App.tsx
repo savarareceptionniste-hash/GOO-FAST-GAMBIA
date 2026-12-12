@@ -672,7 +672,25 @@ export default function App() {
     return () => { active = false; };
   }, [menuSection, session, accountRole, language]);
 
-  async function shareDriverApplication() {
+  async function submitClientRequest(category: string, description: string, sectionTitle: string) {
+    if (!session) throw new Error(t(language, "Connectez-vous pour envoyer une demande."));
+    const { data: ticket, error } = await supabase.from("incident_reports").insert({
+      ride_id: null, reporter_user_id: session.user.id, category, description
+    }).select("id").single();
+    if (error) throw error;
+    if (!ticket?.id) throw new Error(t(language, "Impossible d’enregistrer la demande."));
+    const { error: messageError } = await supabase.from("support_messages").insert({
+      incident_report_id: ticket.id, author_user_id: session.user.id,
+      author_role: "customer", message: description
+    });
+    if (messageError) throw messageError;
+    await loadSupportMessages(ticket.id);
+    await loadSupportTickets();
+    setMenuSection("Assistance");
+    Alert.alert(t(language, sectionTitle), t(language, "Demande envoyée à l’équipe YOUGO."));
+  }
+
+  async function submitDriverApplication() {
     if (driverApplicationBusy) return;
     if (!driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()) {
       Alert.alert(t(language, "Candidature conducteur"), t(language, "Veuillez remplir votre nom, votre téléphone et votre ville."));
@@ -690,12 +708,11 @@ export default function App() {
         t(language, "Permis de conduire") + ": " + t(language, driverLicenseStatus === "yes" ? "Oui" : driverLicenseStatus === "no" ? "Non" : "En cours / à confirmer"),
         t(language, "Expérience de conduite") + ": " + (driverExperience.trim() || t(language, "Non renseignée"))
       ].join("\n");
-      const result = await Share.share({ title: t(language, "Candidature conducteur YOUGO"), message });
-      if (result.action === Share.sharedAction) {
-        Alert.alert(t(language, "Candidature préparée"), t(language, "Votre candidature a été préparée. Vous devez choisir vous-même un destinataire et l’envoyer. Elle n’est pas encore enregistrée dans YOUGO."));
-      }
+      await submitClientRequest("driver_application", message, "Candidature conducteur");
+      setDriverApplicantName(""); setDriverApplicantPhone(""); setDriverApplicantCity("");
+      setDriverVehicleDetails(""); setDriverExperience(""); setDriverLicenseStatus("pending");
     } catch (error) {
-      Alert.alert(t(language, "Candidature conducteur"), error instanceof Error ? error.message : t(language, "Impossible de préparer la candidature sur cet appareil."));
+      Alert.alert(t(language, "Candidature conducteur"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer la candidature."));
     } finally {
       setDriverApplicationBusy(false);
     }
@@ -1452,7 +1469,7 @@ export default function App() {
                       </TouchableOpacity>
                     ))}
                     <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} multiline maxLength={800} placeholder={t(language, "Décrivez brièvement votre expérience de conduite (facultatif)")} value={driverExperience} onChangeText={setDriverExperience} editable={!driverApplicationBusy} />
-                    <Action label={driverApplicationBusy ? t(language, "Préparation de la candidature…") : t(language, "Préparer ma candidature")} onPress={shareDriverApplication} disabled={driverApplicationBusy || !driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()} />
+                    <Action label={driverApplicationBusy ? t(language, "Envoi de la candidature…") : t(language, "Envoyer ma candidature")} onPress={submitDriverApplication} disabled={driverApplicationBusy || !driverApplicantName.trim() || !driverApplicantPhone.trim() || !driverApplicantCity.trim()} />
                     <Text style={styles.hint}>{t(language, "Le bouton prépare un message à partager. Choisissez vous-même le destinataire et envoyez-le : aucune candidature n’est transmise automatiquement à YOUGO.")}</Text>
                     <Text style={styles.hint}>{t(language, "L’envoi d’une candidature ne vaut pas inscription ni approbation. Chaque dossier devra être vérifié par l’équipe YOUGO avant toute activation de compte conducteur.")}</Text>
                   </View>
@@ -1500,7 +1517,7 @@ export default function App() {
                     <TextInput style={styles.input} value={businessCity} onChangeText={setBusinessCity} placeholder={t(language, "Ville / zone d’activité")} editable={!businessRequestBusy} />
                     <TextInput style={styles.input} value={businessFleetSize} onChangeText={setBusinessFleetSize} placeholder={t(language, "Nombre de véhicules (facultatif)")} keyboardType="number-pad" editable={!businessRequestBusy} />
                     <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} value={businessNeeds} onChangeText={setBusinessNeeds} placeholder={t(language, "Décrivez vos besoins : déplacements du personnel, courses régulières, transport de clients…")} multiline numberOfLines={4} editable={!businessRequestBusy} />
-                    <Action label={businessRequestBusy ? "…" : t(language, "Préparer la demande professionnelle")} disabled={businessRequestBusy} onPress={async () => {
+                    <Action label={businessRequestBusy ? "…" : t(language, "Envoyer la demande professionnelle")} disabled={businessRequestBusy} onPress={async () => {
                       if (!businessName.trim() || !businessContactName.trim() || !businessPhone.trim() || !businessCity.trim()) {
                         Alert.alert(t(language, "Compte entreprise"), t(language, "Veuillez renseigner le nom de l’entreprise, le responsable, le téléphone et la ville."));
                         return;
@@ -1519,8 +1536,10 @@ export default function App() {
                           t(language, "Besoins de l’entreprise (facultatif)") + ": " + (businessNeeds.trim() || "—"),
                           t(language, "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.")
                         ].join("\n");
-                        await Share.share({ message });
-                        Alert.alert(t(language, "Demande préparée"), t(language, "Votre demande est prête à être partagée. Choisissez vous-même un destinataire et envoyez-la. Elle n’est pas encore transmise ni enregistrée par YOUGO."));
+                        await submitClientRequest("business_account", message, "Compte entreprise");
+                        setBusinessName(""); setBusinessActivity(""); setBusinessContactName("");
+                        setBusinessEmail(""); setBusinessPhone(""); setBusinessCity("");
+                        setBusinessFleetSize(""); setBusinessNeeds("");
                       } catch {
                         Alert.alert(t(language, "Compte entreprise"), t(language, "Impossible de préparer la demande."));
                       } finally {
