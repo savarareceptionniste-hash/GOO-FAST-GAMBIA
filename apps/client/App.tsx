@@ -981,7 +981,7 @@ export default function App() {
                           t(language, "Adresse ou quartier concerné") + ": " + (mapAddress.trim() || "—"),
                           t(language, "Description") + ": " + (mapIssueDescription.trim() || "—"),
                           t(language, "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.")
-                        ].join("\\n");
+                        ].join("\n");
                         await Share.share({ message });
                         Alert.alert(t(language, "Signalement préparé"), t(language, "Le message est prêt à être partagé. Choisissez vous-même un destinataire et envoyez-le. Il n’est pas transmis automatiquement à YOUGO."));
                       } catch {
