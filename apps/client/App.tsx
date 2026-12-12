@@ -133,6 +133,18 @@ const ENGLISH: Record<string, string> = {
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
   "Réductions": "Discounts",
+  "Modes de paiement": "Payment methods",
+  "Paiement en espèces": "Cash payment",
+  "Disponible": "Available",
+  "Le paiement en espèces est le mode actuellement prévu pour régler votre course.": "Cash is the payment method currently planned for your ride.",
+  "Confirmez le montant et les modalités directement avec votre chauffeur avant le départ.": "Confirm the amount and payment arrangements directly with your driver before departure.",
+  "Paiements électroniques": "Electronic payments",
+  "Non activés": "Not enabled",
+  "Carte bancaire": "Bank card",
+  "Portefeuille mobile": "Mobile wallet",
+  "Les paiements par carte bancaire et portefeuille mobile ne sont pas encore disponibles dans YOUGO.": "Bank card and mobile wallet payments are not yet available in YOUGO.",
+  "Aucun paiement n’est débité ou enregistré dans l’application pour le moment.": "No payment is charged or recorded in the app at this time.",
+  "Le choix du mode de paiement dans l’application sera disponible après la configuration du service de paiement.": "Selecting a payment method in the app will be available after the payment service is configured.",
   "Codes promotionnels": "Promo codes",
   "Saisissez un code promotionnel": "Enter a promo code",
   "Vérifier le code": "Check code",
@@ -850,6 +862,37 @@ export default function App() {
                     <Text style={styles.hint}>{t(language, "Une réduction ne sera jamais déduite du tarif sans confirmation officielle.")}</Text>
                   </View>
                 ) : null}
+                {menuSection === "Modes de paiement" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Paiement en espèces")}</Text>
+                    <View style={styles.historyDetails}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                        <Text style={styles.rideStatus}>💵 {t(language, "Paiement en espèces")}</Text>
+                        <Text style={{ color: "#027A48", fontWeight: "800", fontSize: 12 }}>✓ {t(language, "Disponible")}</Text>
+                      </View>
+                      <Text style={styles.hint}>{t(language, "Le paiement en espèces est le mode actuellement prévu pour régler votre course.")}</Text>
+                      <Text style={styles.hint}>{t(language, "Confirmez le montant et les modalités directement avec votre chauffeur avant le départ.")}</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Paiements électroniques")}</Text>
+                    <View style={styles.historyDetails}>
+                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                        <Text style={styles.rideStatus}>💳 {t(language, "Paiements électroniques")}</Text>
+                        <Text style={{ color: "#B54708", fontWeight: "800", fontSize: 12 }}>{t(language, "Non activés")}</Text>
+                      </View>
+                      <View style={styles.historyRide}>
+                        <Text style={styles.rideStatus}>{t(language, "Carte bancaire")}</Text>
+                        <Text style={styles.hint}>{t(language, "Non activés")}</Text>
+                      </View>
+                      <View style={styles.historyRide}>
+                        <Text style={styles.rideStatus}>{t(language, "Portefeuille mobile")}</Text>
+                        <Text style={styles.hint}>{t(language, "Non activés")}</Text>
+                      </View>
+                      <Text style={styles.hint}>{t(language, "Les paiements par carte bancaire et portefeuille mobile ne sont pas encore disponibles dans YOUGO.")}</Text>
+                    </View>
+                    <Text style={styles.hint}>{t(language, "Aucun paiement n’est débité ou enregistré dans l’application pour le moment.")}</Text>
+                    <Text style={styles.hint}>{t(language, "Le choix du mode de paiement dans l’application sera disponible après la configuration du service de paiement.")}</Text>
+                  </View>
+                ) : null}
                 {menuSection === "Sécurité" ? (
                   <View>
                     <Text style={styles.label}>{t(language, "Informations de sécurité")}</Text>
@@ -982,9 +1025,7 @@ export default function App() {
                       ? t(language, "Consultez les informations de votre compte. La modification du profil sera intégrée dans cet espace client.")
                       : menuSection === "Paramètres"
                         ? t(language, "Gérez la langue et les préférences de l’application.")
-                        : menuSection === "Modes de paiement"
-                          ? t(language, "Paiement en espèces disponible. Le paiement électronique n’est pas encore activé.")
-                          : t(language, "Cette rubrique est prévue dans YOUGO Client et sera activée lorsque son service sera prêt.")}</Text>
+                        : t(language, "Cette rubrique est prévue dans YOUGO Client et sera activée lorsque son service sera prêt.")}</Text>
                     {menuSection === "Paramètres" ? <Action label={t(language, "Ouvrir les paramètres")} onPress={() => { setShowMenu(false); setShowSettings(true); }} /> : null}
                   </View>
                 )}
