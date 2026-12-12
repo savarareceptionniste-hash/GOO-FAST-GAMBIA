@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ActivityIndicator, Alert, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
@@ -98,7 +98,6 @@ function eventLabel(event: string, language: Language) {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [accountRole, setAccountRole] = useState<AccountRole | null>(null);
-  const [adminClientMode, setAdminClientMode] = useState(false);
   const [roleLoading, setRoleLoading] = useState(false);
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
@@ -158,7 +157,7 @@ export default function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || !(accountRole === "passenger" || (accountRole === "admin" && adminClientMode))) { setRides([]); setRideEvents([]); return; }
+    if (!session || !(accountRole === "passenger" || accountRole === "admin")) { setRides([]); setRideEvents([]); return; }
     let active = true;
     const load = async () => {
       const { data, error } = await supabase.from("rides")
@@ -180,12 +179,7 @@ export default function App() {
     void load();
     const timer = setInterval(() => { void load(); }, 6000);
     return () => { active = false; clearInterval(timer); };
-  }, [session, accountRole, adminClientMode]);
-
-  async function openOperations() {
-    try { await Linking.openURL("https://yougo-operations.vercel.app/"); }
-    catch { Alert.alert("YOUGO Operations", "Impossible d’ouvrir le tableau de bord."); }
-  }
+  }, [session, accountRole]);
 
   async function submitAuth() {
     const cleanEmail = email.trim().toLowerCase();
@@ -259,11 +253,13 @@ export default function App() {
         <Text style={styles.brand}>YOUGO</Text>
         <Text style={styles.tagline}>Goo Fast Gambia</Text>
         <Text style={styles.heading}>{t(language, "Votre trajet commence ici")}</Text>
-        <TouchableOpacity style={styles.settingsLink} accessibilityRole="button" accessibilityLabel={t(language, "Ouvrir le menu")} onPress={() => { setShowMenu(true); setShowSettings(false); setMenuSection(null); }}>
-          <Text style={styles.settingsLinkText}>☰ {t(language, "Menu")}</Text>
-        </TouchableOpacity>
+        {session && !roleLoading && (accountRole === "passenger" || accountRole === "admin") ? (
+          <TouchableOpacity style={styles.settingsLink} accessibilityRole="button" accessibilityLabel={t(language, "Ouvrir le menu")} onPress={() => { setShowMenu(true); setShowSettings(false); setMenuSection(null); }}>
+            <Text style={styles.settingsLinkText}>☰ {t(language, "Menu")}</Text>
+          </TouchableOpacity>
+        ) : null}
 
-        {showMenu ? (
+        {session && (accountRole === "passenger" || accountRole === "admin") && showMenu ? (
           <View style={styles.panel}>
             <View style={styles.menuHeader}>
               <Text style={styles.section}>{menuSection ? t(language, menuSection) : t(language, "Menu client")}</Text>
@@ -343,27 +339,7 @@ export default function App() {
           </View>
         ) : roleLoading ? (
           <View style={styles.panel}><ActivityIndicator color="#F5A623" /><Text style={styles.hint}>Vérification du profil...</Text></View>
-        ) : accountRole === "admin" && !adminClientMode ? (
-          <View style={styles.panel}>
-            <Text style={styles.section}>{t(language, "Espace administrateur")}</Text>
-            <Text style={styles.rideStatus}>{t(language, "Profil ADMIN")}</Text>
-            <Text style={styles.hint}>{t(language, "Tu es connecté avec un compte administrateur YOUGO.")}</Text>
-            <Text style={styles.label}>{t(language, "Compte")}</Text>
-            <Text style={styles.hint}>{session.user.email || t(language, "Compte")}</Text>
-            <Text style={styles.label}>{t(language, "Rôle du compte")}</Text>
-            <Text style={styles.rideStatus}>{t(language, "ADMINISTRATEUR")}</Text>
-            <Action label={t(language, "Ouvrir YOUGO Operations")} onPress={openOperations} />
-            <Action label={t(language, "Utiliser YOUGO comme client")} onPress={() => { setAdminClientMode(true); setMessage(t(language, "Mode client prêt. Vous pouvez commander une course.")); }} />
-            <Action label={t(language, "Se déconnecter")} onPress={() => supabase.auth.signOut()} secondary />
-          </View>
-        ) : accountRole === "passenger" || (accountRole === "admin" && adminClientMode) ? <>
-          {accountRole === "admin" && adminClientMode ? (
-            <View style={styles.panel}>
-              <Text style={styles.section}>{t(language, "Mode client")}</Text>
-              <Text style={styles.hint}>{t(language, "Tu utilises YOUGO comme un client avec ton compte administrateur.")}</Text>
-              <Action label={t(language, "Retour à l’espace administrateur")} onPress={() => { setAdminClientMode(false); setMessage(""); }} secondary />
-            </View>
-          ) : null}
+        ) : accountRole === "passenger" || accountRole === "admin" ? (
           <Text style={styles.signed}>{t(language, "Connecté : ")}{session.user.email || t(language, "Compte")}</Text>
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Commander une course")}</Text>
@@ -410,7 +386,7 @@ export default function App() {
               </View>
             )}
           </View>
-        </> : (
+        ) : (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Profil non reconnu")}</Text>
             <Text style={styles.hint}>{t(language, "Le profil de ce compte n’a pas pu être vérifié. Réessaie ou contacte l’administrateur.")}</Text>
