@@ -23,3 +23,7 @@
 .ride-events article{display:grid;gap:5px;padding:12px;background:#fff;border:1px solid #eaecf0;border-radius:9px}
 .ride-events small{color:#667085}
 .ride-events pre{margin:4px 0 0;padding:10px;overflow:auto;background:#f2f4f7;border-radius:7px;font-size:11px;white-space:pre-wrap}
+
+.support-filters{display:grid;gap:8px;margin:12px 0}
+.support-filters input,.support-filters select{width:100%;border:1px solid #d0d5dd;border-radius:9px;padding:10px;font:inherit;background:#fff}
+.support-filters small{color:#667085}
