@@ -292,7 +292,7 @@ export default function App() {
           <View style={styles.panel}>
             <View style={styles.menuHeader}>
               <Text style={styles.section}>{menuSection ? t(language, menuSection) : t(language, "Menu client")}</Text>
-              <Action label={menuSection ? t(language, "Retour au menu") : t(language, "Fermer")} onPress={() => menuSection ? setMenuSection(null) : setShowMenu(false)} secondary />
+              <TouchableOpacity accessibilityRole="button" style={styles.menuCloseButton} onPress={() => menuSection ? setMenuSection(null) : setShowMenu(false)}><Text style={styles.menuCloseText}>{menuSection ? "‹  " + t(language, "Retour au menu") : t(language, "Fermer") + "  ×"}</Text></TouchableOpacity>
             </View>
             {menuSection ? (
               <View>
@@ -447,15 +447,17 @@ const styles = StyleSheet.create({
   introFooter: { color: "#101828", fontSize: 20, fontWeight: "800" },
   screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
   settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 },
-  menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  menuItem: { flexDirection: "row", alignItems: "center", paddingVertical: 13, borderTopWidth: 1, borderTopColor: "#EAECF0" },
+  menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "#F2F4F7" },
+  menuCloseButton: { flexGrow: 0, flexShrink: 0, backgroundColor: "#FFF7E8", borderWidth: 1, borderColor: "#F5A623", borderRadius: 20, paddingVertical: 9, paddingHorizontal: 14, marginLeft: 10 },
+  menuCloseText: { color: "#8A5100", fontSize: 13, fontWeight: "800" },
+  menuItem: { flexDirection: "row", alignItems: "center", minHeight: 70, paddingVertical: 14, borderTopWidth: 1, borderTopColor: "#EAECF0" },
   menuItemText: { flex: 1, paddingRight: 12 },
-  menuItemTitle: { color: "#101828", fontSize: 16, fontWeight: "700" },
+  menuItemTitle: { color: "#101828", fontSize: 16, fontWeight: "700", letterSpacing: 0.1 },
   menuChevron: { color: "#667085", fontSize: 28, paddingHorizontal: 8 },
   settingsLinkText: { color: "#8A5100", fontWeight: "800" },
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
-  panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
+  panel: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0", shadowColor: "#101828", shadowOpacity: 0.04, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   section: { fontSize: 18, fontWeight: "800", color: "#101828", marginBottom: 14 },
   input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 13, marginBottom: 10, color: "#101828", backgroundColor: "#FFFFFF" },
   label: { fontWeight: "700", color: "#344054", marginBottom: 8, marginTop: 4 },
