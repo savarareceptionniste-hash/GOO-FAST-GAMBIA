@@ -83,6 +83,27 @@ const ENGLISH: Record<string, string> = {
   "Assistance YOUGO": "YOUGO Support", "Course concernée": "Ride concerned", "Motif": "Issue", "Description": "Description",
   "Bonjour l’équipe YOUGO, j’ai besoin d’aide concernant mon compte ou une course.": "Hello YOUGO team, I need help with my account or a ride.",
   "Le partage n’est pas disponible sur cet appareil.": "Sharing is not available on this device.",
+  "Protection du compte": "Account protection",
+  "Utilisez un mot de passe unique et ne le partagez jamais. YOUGO ne vous demandera jamais votre mot de passe par message.": "Use a unique password and never share it. YOUGO will never ask for your password by message.",
+  "Adresse e-mail confirmée": "Email address confirmed",
+  "Adresse e-mail non confirmée": "Email address not confirmed",
+  "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.": "Keep your phone locked and sign out if you use a shared device.",
+  "Partager mon trajet": "Share my ride",
+  "Choisissez une course pour partager ses informations avec un proche.": "Choose a ride to share its details with someone you trust.",
+  "Aucune course à partager pour le moment.": "No ride is available to share right now.",
+  "Partager les détails du trajet": "Share ride details",
+  "Le message contient la référence, le statut et les coordonnées enregistrées du trajet. Il ne s’agit pas d’un suivi GPS en direct.": "The message includes the ride reference, status and saved trip coordinates. It is not live GPS tracking.",
+  "Course": "Ride",
+  "Date": "Date",
+  "Point de départ (coordonnées)": "Pickup (coordinates)",
+  "Destination (coordonnées)": "Destination (coordinates)",
+  "Partage YOUGO": "YOUGO ride sharing",
+  "Impossible de partager le trajet.": "Could not share the ride.",
+  "Aide rapide": "Quick help",
+  "En cas de problème pendant une course, ouvrez l’assistance pour préparer un signalement.": "If you have a problem during a ride, open support to prepare a report.",
+  "Ouvrir l’assistance": "Open support",
+  "En cas de danger immédiat, contactez les services d’urgence locaux. YOUGO ne remplace pas les services d’urgence.": "If you are in immediate danger, contact local emergency services. YOUGO is not a replacement for emergency services.",
+  "Informations de sécurité": "Safety information",
   "Le partage de fichiers n’est pas disponible sur cet appareil.": "File sharing is not available on this device.",
   "Impossible de créer le reçu PDF. Réessayez.": "Could not create the PDF receipt. Please try again.",
   "Tuk Tuk": "Tuk Tuk", "Le paiement électronique n’est pas activé. Confirmez les modalités de paiement avec le chauffeur.": "Electronic payments are not enabled. Confirm payment arrangements with the driver.",
@@ -167,6 +188,7 @@ export default function App() {
   const [supportIssueType, setSupportIssueType] = useState("Problème avec le chauffeur");
   const [supportDescription, setSupportDescription] = useState("");
   const [supportSending, setSupportSending] = useState(false);
+  const [securityShareBusy, setSecurityShareBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -279,6 +301,23 @@ export default function App() {
     return () => { active = false; };
   }, [menuSection, session, accountRole, language]);
 
+  useEffect(() => {
+    if (menuSection !== "Sécurité" || !session || !(accountRole === "passenger" || accountRole === "admin")) return;
+    let active = true;
+    setHistoryLoading(true);
+    supabase.from("rides")
+      .select("id,status,vehicle_category,created_at,pickup_lat,pickup_lng,destination_lat,destination_lng")
+      .eq("passenger_user_id", session.user.id)
+      .order("created_at", { ascending: false }).limit(20)
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error) setHistoryRides((data ?? []) as Ride[]);
+        else Alert.alert(t(language, "Sécurité"), error.message);
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, [menuSection, session, accountRole, language]);
+
   async function shareSupportMessage(report: boolean) {
     if (supportSending) return;
     if (report && !supportRideId) {
@@ -309,6 +348,29 @@ export default function App() {
     } catch (error) {
       Alert.alert(t(language, "Assistance YOUGO"), error instanceof Error ? error.message : t(language, "Le partage n’est pas disponible sur cet appareil."));
     } finally { setSupportSending(false); }
+  }
+
+  async function shareSecurityRide(ride: Ride) {
+    if (securityShareBusy) return;
+    setSecurityShareBusy(true);
+    try {
+      const coords = (lat?: number, lng?: number) =>
+        Number.isFinite(lat) && Number.isFinite(lng) ? `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}` : t(language, "Adresse non disponible");
+      const message = [
+        "YOUGO — " + t(language, "Partage YOUGO"),
+        t(language, "Course") + ": " + ride.id,
+        t(language, "Statut") + ": " + rideStatusLabel(ride.status, language),
+        t(language, "Date") + ": " + new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB"),
+        t(language, "Point de départ (coordonnées)") + ": " + coords(ride.pickup_lat, ride.pickup_lng),
+        t(language, "Destination (coordonnées)") + ": " + coords(ride.destination_lat, ride.destination_lng),
+        t(language, "Le message contient la référence, le statut et les coordonnées enregistrées du trajet. Il ne s’agit pas d’un suivi GPS en direct.")
+      ].join("\n");
+      await Share.share({ title: t(language, "Partage YOUGO"), message });
+    } catch (error) {
+      Alert.alert(t(language, "Partage YOUGO"), error instanceof Error ? error.message : t(language, "Impossible de partager le trajet."));
+    } finally {
+      setSecurityShareBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -685,6 +747,37 @@ export default function App() {
             </View>
             {menuSection ? (
               <View>
+                {menuSection === "Sécurité" ? (
+                  <View>
+                    <Text style={styles.label}>{t(language, "Informations de sécurité")}</Text>
+                    <View style={styles.historyDetails}>
+                      <Text style={styles.rideStatus}>🔒 {t(language, "Protection du compte")}</Text>
+                      <Text style={styles.hint}>{t(language, "Utilisez un mot de passe unique et ne le partagez jamais. YOUGO ne vous demandera jamais votre mot de passe par message.")}</Text>
+                      <Text style={styles.label}>{t(language, "Adresse e-mail")}</Text>
+                      <Text style={styles.hint}>{session?.user.email || t(language, "Non connecté")}</Text>
+                      <Text style={styles.hint}>{session?.user.email_confirmed_at ? "✓ " + t(language, "Adresse e-mail confirmée") : "• " + t(language, "Adresse e-mail non confirmée")}</Text>
+                      <Text style={styles.hint}>{t(language, "Gardez votre téléphone verrouillé et déconnectez-vous si vous utilisez un appareil partagé.")}</Text>
+                    </View>
+                    <Text style={styles.label}>{t(language, "Partager mon trajet")}</Text>
+                    <Text style={styles.hint}>{t(language, "Choisissez une course pour partager ses informations avec un proche.")}</Text>
+                    {historyLoading ? <ActivityIndicator style={{ marginVertical: 12 }} color="#F5A623" /> : null}
+                    {!historyLoading && historyRides.length === 0 ? <Text style={styles.hint}>{t(language, "Aucune course à partager pour le moment.")}</Text> : null}
+                    {historyRides.slice(0, 5).map(ride => (
+                      <View key={ride.id} style={styles.historyRide}>
+                        <Text style={styles.rideStatus}>{rideStatusLabel(ride.status, language)}</Text>
+                        <Text style={styles.hint}>{new Date(ride.created_at).toLocaleString(language === "fr" ? "fr-FR" : "en-GB")} · {ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : t(language, "Voiture")}</Text>
+                        <Text style={styles.hint}>{t(language, "Référence : ")}{ride.id.slice(0, 8)}</Text>
+                        <Action label={securityShareBusy ? "…" : t(language, "Partager les détails du trajet")} onPress={() => shareSecurityRide(ride)} disabled={securityShareBusy} secondary />
+                      </View>
+                    ))}
+                    <Text style={styles.hint}>{t(language, "Le message contient la référence, le statut et les coordonnées enregistrées du trajet. Il ne s’agit pas d’un suivi GPS en direct.")}</Text>
+                    <View style={styles.receiptDivider} />
+                    <Text style={styles.label}>{t(language, "Aide rapide")}</Text>
+                    <Text style={styles.hint}>{t(language, "En cas de problème pendant une course, ouvrez l’assistance pour préparer un signalement.")}</Text>
+                    <Action label={t(language, "Ouvrir l’assistance")} onPress={() => { setSupportRideId(activeRide?.id || historyRides[0]?.id || ""); setMenuSection("Assistance"); }} />
+                    <Text style={styles.hint}>{t(language, "En cas de danger immédiat, contactez les services d’urgence locaux. YOUGO ne remplace pas les services d’urgence.")}</Text>
+                  </View>
+                ) : null}
                 {menuSection === "Assistance" ? (
                   <View>
                     <Text style={styles.hint}>{t(language, "Décrivez ce qui s’est passé pour aider notre équipe.")}</Text>
