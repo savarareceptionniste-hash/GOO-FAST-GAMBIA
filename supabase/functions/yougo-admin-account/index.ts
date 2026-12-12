@@ -62,11 +62,6 @@ Deno.serve(async (req: Request) => {
   });
   if (updateError || !updatedData.user) return json(500, { error: updateError?.message ?? "Unable to update account access" });
 
-  let sessionWarning: string | null = null;
-  if (nextBanned) {
-    const { error: revokeError } = await adminClient.auth.admin.signOut(userId);
-    if (revokeError) sessionWarning = "The account was banned, but existing refresh sessions could not all be revoked.";
-  }
   const { error: auditError } = await adminClient.from("admin_audit_logs").insert({
     actor_user_id: callerData.user.id,
     action: nextBanned ? "client_account_suspended" : "client_account_reactivated",
@@ -76,6 +71,6 @@ Deno.serve(async (req: Request) => {
     new_data: { account_status: nextBanned ? "suspended" : "active", banned_until: updatedData.user.banned_until ?? null },
     reason: reason || null,
   });
-  if (auditError) return json(200, { success: true, changed: true, status: nextBanned ? "suspended" : "active", audit_warning: "The account was updated but the audit entry could not be written", session_warning: sessionWarning });
+  if (auditError) return json(200, { success: true, changed: true, status: nextBanned ? "suspended" : "active", audit_warning: "The account was updated but the audit entry could not be written" });
   return json(200, { success: true, changed: true, status: nextBanned ? "suspended" : "active", session_warning: sessionWarning });
 });
