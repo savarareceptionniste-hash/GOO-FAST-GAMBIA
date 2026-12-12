@@ -28,7 +28,7 @@ type DashboardData = {
   counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
 
-type Tab = "clients" | "drivers" | "vehicles" | "audit";
+type Tab = "clients" | "drivers" | "vehicles" | "support" | "audit";
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -166,6 +166,7 @@ function App() {
         <button className={tab === "clients" ? "tab active" : "tab"} onClick={() => setTab("clients")}>Clients ({data.clients.length})</button>
         <button className={tab === "drivers" ? "tab active" : "tab"} onClick={() => setTab("drivers")}>Chauffeurs ({data.drivers.length})</button>
         <button className={tab === "vehicles" ? "tab active" : "tab"} onClick={() => setTab("vehicles")}>Véhicules ({data.vehicles.length})</button>
+        <button className={tab === "support" ? "tab active" : "tab"} onClick={() => setTab("support")}>Assistance ({data.counts.incidents})</button>
         <button className={tab === "audit" ? "tab active" : "tab"} onClick={() => setTab("audit")}>Journal d'audit ({data.audit.length})</button>
       </nav>
       {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Comptes YOUGO enregistrés avec le rôle client.</p></div></div>
@@ -183,6 +184,7 @@ function App() {
           {data.vehicles.map((vehicle) => <tr key={vehicle.id}><td>{vehicle.driver_profiles?.profiles?.full_name || vehicle.driver_profiles?.user_id.slice(0, 8) || "—"}</td><td>{vehicle.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td>{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || "—"}</td><td>{vehicle.registration_number}</td><td><Status value={vehicle.approval_status} /></td><td><ApprovalActions entityId={vehicle.id} status={vehicle.approval_status} busy={actionId === vehicle.id} onChange={(s) => void changeApproval("vehicle", vehicle.id, s, "ce véhicule")} /></td></tr>)}
         </tbody></table></div>}
       </section>}
+      {tab === "support" && <SupportInbox client={supabase} session={session} onNotice={setNotice} onError={setError} />}
       {tab === "audit" && <section className="panel data-panel"><h2>Journal des décisions administratives</h2><p>Historique non modifiable des changements de statut.</p>
         {data.audit.length === 0 ? <p>Aucune décision enregistrée.</p> : <div className="table-wrap"><table><thead><tr><th>Date</th><th>Administrateur (UUID)</th><th>Objet</th><th>Identifiant</th><th>Ancien statut</th><th>Nouveau statut</th><th>Motif</th></tr></thead><tbody>
           {data.audit.map((entry) => <tr key={entry.id}><td>{formatDate(entry.created_at)}</td><td className="mono">{entry.actor_user_id.slice(0, 8)}…</td><td>{entry.entity_type === "driver_profile" ? "Chauffeur" : "Véhicule"}</td><td className="mono">{entry.entity_id.slice(0, 8)}…</td><td>{String(entry.previous_data.approval_status ?? "—")}</td><td><Status value={String(entry.new_data.approval_status ?? "—")} /></td><td>{entry.reason || "—"}</td></tr>)}
@@ -216,6 +218,94 @@ function ApprovalActions({ entityId, status, busy, onChange }: { entityId: strin
 function formatDate(value: string) { return new Date(value).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }); }
 function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; fields: string[] }) {
   return <section className="panel data-panel"><h2>{title}</h2>{rows.length === 0 ? <p>Aucun enregistrement.</p> : <div className="table-wrap"><table><thead><tr>{fields.map((field) => <th key={field}>{field.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? index)}>{fields.map((field) => <td key={field}>{String(row[field] ?? "—")}</td>)}</tr>)}</tbody></table></div>}</section>;
+}
+
+
+type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; };
+type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "staff"; message: string; created_at: string; };
+
+function SupportInbox({ client, session, onNotice, onError }: {
+  client: NonNullable<typeof supabase>; session: Session; onNotice: (value: string) => void; onError: (value: string) => void;
+}) {
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [messages, setMessages] = useState<SupportMessage[]>([]);
+  const [reply, setReply] = useState("");
+  const [status, setStatus] = useState("open");
+  const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const loadTickets = useCallback(async () => {
+    setLoading(true); onError("");
+    try {
+      const { data, error } = await client.from("incident_reports").select("id,ride_id,reporter_user_id,category,description,status,created_at").order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      const rows = (data ?? []) as SupportTicket[];
+      setTickets(rows);
+      if (selectedId && !rows.some(row => row.id === selectedId)) setSelectedId("");
+    } catch (err) { onError(err instanceof Error ? err.message : "Impossible de charger les signalements."); }
+    finally { setLoading(false); }
+  }, [client, onError, selectedId]);
+  useEffect(() => { void loadTickets(); }, [loadTickets]);
+  const selected = tickets.find(ticket => ticket.id === selectedId) ?? null;
+  useEffect(() => {
+    if (!selectedId) { setMessages([]); return; }
+    let active = true;
+    client.from("support_messages").select("id,incident_report_id,author_user_id,author_role,message,created_at").eq("incident_report_id", selectedId).order("created_at", { ascending: true })
+      .then(({ data, error }) => { if (!active) return; if (error) onError(error.message); else setMessages((data ?? []) as SupportMessage[]); });
+    return () => { active = false; };
+  }, [client, selectedId, onError]);
+  useEffect(() => { if (selected) setStatus(selected.status); }, [selected?.id, selected?.status]);
+  async function sendReply() {
+    if (!selected || !reply.trim() || sending) return;
+    setSending(true); onError("");
+    try {
+      const { error } = await client.from("support_messages").insert({ incident_report_id: selected.id, author_user_id: session.user.id, author_role: "staff", message: reply.trim() });
+      if (error) throw error;
+      setReply("");
+      const { data, error: readError } = await client.from("support_messages").select("id,incident_report_id,author_user_id,author_role,message,created_at").eq("incident_report_id", selected.id).order("created_at", { ascending: true });
+      if (readError) throw readError;
+      setMessages((data ?? []) as SupportMessage[]); onNotice("Réponse envoyée au client.");
+    } catch (err) { onError(err instanceof Error ? err.message : "La réponse n'a pas pu être envoyée."); }
+    finally { setSending(false); }
+  }
+  async function saveStatus() {
+    if (!selected || status === selected.status) return;
+    setSending(true); onError("");
+    try {
+      const { error } = await client.from("incident_reports").update({ status }).eq("id", selected.id);
+      if (error) throw error;
+      onNotice("Statut du signalement mis à jour."); await loadTickets();
+    } catch (err) { onError(err instanceof Error ? err.message : "Le statut n'a pas pu être modifié."); }
+    finally { setSending(false); }
+  }
+  return <section className="panel data-panel">
+    <div className="panel-heading"><div><h2>Boîte de réception — Assistance YOUGO</h2><p>Consultez les signalements, répondez aux clients et suivez leur statut.</p></div>
+      <button className="secondary" onClick={() => void loadTickets()} disabled={loading}>{loading ? "Actualisation…" : "Actualiser"}</button></div>
+    <div className="support-layout"><div className="support-list">
+      {tickets.length === 0 && !loading ? <p>Aucun signalement reçu.</p> : tickets.map(ticket =>
+        <button key={ticket.id} className={selectedId === ticket.id ? "support-ticket selected" : "support-ticket"} onClick={() => setSelectedId(ticket.id)}>
+          <strong>{ticket.category}</strong><span>{ticket.description.slice(0, 100)}</span><small>{formatDate(ticket.created_at)} · {ticket.status}</small>
+          <small className="mono">{ticket.id.slice(0, 8)} · Client {ticket.reporter_user_id.slice(0, 8)}</small>
+        </button>)}
+    </div><div className="support-detail">
+      {!selected ? <p>Sélectionnez un signalement pour afficher la conversation.</p> : <>
+        <h3>{selected.category}</h3><p>{selected.description}</p>
+        <p className="muted">Client : <span className="mono">{selected.reporter_user_id}</span></p>
+        <p className="muted">Course : <span className="mono">{selected.ride_id ?? "Demande générale"}</span></p>
+        <div className="support-status"><label>Statut<select value={status} onChange={event => setStatus(event.target.value)}>
+          <option value="open">Ouvert</option><option value="investigating">En cours d’examen</option><option value="resolved">Résolu</option><option value="closed">Fermé</option>
+        </select></label><button onClick={() => void saveStatus()} disabled={sending || status === selected.status}>Enregistrer le statut</button></div>
+        <h3>Conversation</h3><div className="support-messages">
+          {messages.length === 0 ? <p>Aucun message supplémentaire.</p> : messages.map(message =>
+            <article key={message.id} className={message.author_role === "staff" ? "support-message staff" : "support-message"}>
+              <strong>{message.author_role === "staff" ? "Équipe YOUGO" : "Client"}</strong><p>{message.message}</p><small>{formatDate(message.created_at)}</small>
+            </article>)}
+        </div>
+        <label>Répondre au client<textarea rows={4} maxLength={5000} value={reply} onChange={event => setReply(event.target.value)} placeholder="Écrivez votre réponse…" /></label>
+        <button onClick={() => void sendReply()} disabled={sending || !reply.trim()}>{sending ? "Envoi…" : "Envoyer la réponse"}</button>
+      </>}
+    </div></div>
+  </section>;
 }
 
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
