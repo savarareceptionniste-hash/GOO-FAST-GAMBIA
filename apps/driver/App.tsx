@@ -111,6 +111,7 @@ export default function App() {
     try {
       await dispatch("update_ride_status", { rideId: activeRide.id, status });
       setActiveRide(current => current ? { ...current, status } : current);
+      if (status === "completed") setDriver(current => current ? { ...current, availability: "offline" } : current);
       setMessage(({ driver_arriving: "Vous êtes en route vers le client.", arrived: "Vous êtes arrivé au point de prise en charge.", in_progress: "La course a commencé.", completed: "La course est terminée." })[status]);
     } catch (e) { Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible."); }
     finally { setBusy(false); }
@@ -202,7 +203,7 @@ export default function App() {
             {vehicles.map(v => <Text key={v.id} style={styles.hint}>{v.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — validation : {v.approval_status}</Text>)}
           </View>
           {activeRide ? <View style={styles.panel}>
-            <Text style={styles.section}>{activeRide.status === "arrived" ? "Vous êtes arrivé" : "Course acceptée"}</Text>
+            <Text style={styles.section}>{activeRide.status === "arrived" ? "Vous êtes arrivé" : activeRide.status === "in_progress" ? "Course en cours" : "Course acceptée"}</Text>
             <Text style={styles.hint}>Référence : {activeRide.id.slice(0, 8)}</Text>
             <Text style={styles.hint}>Prise en charge : {activeRide.pickup_lat.toFixed(5)}, {activeRide.pickup_lng.toFixed(5)}</Text>
             <Text style={styles.hint}>Destination : {activeRide.destination_lat.toFixed(5)}, {activeRide.destination_lng.toFixed(5)}</Text>
