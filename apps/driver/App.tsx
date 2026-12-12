@@ -9,6 +9,8 @@ type Driver = { id: string; approval_status: string; availability: string };
 type Vehicle = { id: string; category: string; approval_status: string };
 type DriverDocument = { id: string; document_type: string; entity_type: string; review_status: string; created_at: string; reviewed_at: string | null };
 type DriverRideHistory = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string; completed_at: string | null };
+type DriverSupportTicket = { id: string; ride_id: string | null; category: string; description: string; status: string; created_at: string };
+type DriverSupportMessage = { id: string; author_role: "driver" | "staff"; message: string; created_at: string };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
 type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number };
 
@@ -21,6 +23,13 @@ export default function App() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [documents, setDocuments] = useState<DriverDocument[]>([]);
   const [rideHistory, setRideHistory] = useState<DriverRideHistory[]>([]);
+  const [supportTickets, setSupportTickets] = useState<DriverSupportTicket[]>([]);
+  const [selectedSupportId, setSelectedSupportId] = useState("");
+  const [supportMessages, setSupportMessages] = useState<DriverSupportMessage[]>([]);
+  const [supportCategory, setSupportCategory] = useState("Application");
+  const [supportDescription, setSupportDescription] = useState("");
+  const [supportReply, setSupportReply] = useState("");
+  const [supportLoading, setSupportLoading] = useState(false);
   const [licenceNumber, setLicenceNumber] = useState("");
   const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -161,6 +170,89 @@ export default function App() {
     } catch (e) { Alert.alert("Véhicule", e instanceof Error ? e.message : "Enregistrement impossible."); }
     finally { setBusy(false); }
   }
+
+  async function loadDriverSupport() {
+    if (!session) return;
+    setSupportLoading(true);
+    try {
+      const { data, error } = await supabase.from("incident_reports")
+        .select("id,ride_id,category,description,status,created_at")
+        .eq("reporter_user_id", session.user.id)
+        .order("created_at", { ascending: false }).limit(50);
+      if (error) throw error;
+      setSupportTickets((data ?? []) as DriverSupportTicket[]);
+      if (selectedSupportId && !(data ?? []).some((item: any) => item.id === selectedSupportId)) {
+        setSelectedSupportId("");
+        setSupportMessages([]);
+      }
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Impossible de charger l'assistance conducteur.");
+    } finally { setSupportLoading(false); }
+  }
+
+  async function loadDriverSupportMessages(ticketId: string) {
+    const { data, error } = await supabase.from("support_messages")
+      .select("id,author_role,message,created_at")
+      .eq("incident_report_id", ticketId).order("created_at", { ascending: true });
+    if (error) throw error;
+    setSupportMessages((data ?? []) as DriverSupportMessage[]);
+  }
+
+  async function createDriverSupportTicket() {
+    if (!session || supportDescription.trim().length < 10) {
+      Alert.alert("Assistance conducteur", "Décrivez le problème en au moins 10 caractères.");
+      return;
+    }
+    setSupportLoading(true);
+    try {
+      const { data, error } = await supabase.from("incident_reports").insert({
+        reporter_user_id: session.user.id,
+        category: supportCategory,
+        description: supportDescription.trim(),
+        status: "open"
+      }).select("id").single();
+      if (error) throw error;
+      setSupportDescription("");
+      setSelectedSupportId(data.id);
+      await loadDriverSupport();
+      await loadDriverSupportMessages(data.id);
+      setMessage("Votre demande d'assistance a été envoyée à l'équipe YOUGO.");
+    } catch (e) {
+      Alert.alert("Assistance conducteur", e instanceof Error ? e.message : "Impossible d'envoyer le signalement.");
+    } finally { setSupportLoading(false); }
+  }
+
+  async function sendDriverSupportReply() {
+    if (!session || !selectedSupportId || !supportReply.trim()) return;
+    setSupportLoading(true);
+    try {
+      const { error } = await supabase.from("support_messages").insert({
+        incident_report_id: selectedSupportId,
+        author_user_id: session.user.id,
+        author_role: "driver",
+        message: supportReply.trim()
+      });
+      if (error) throw error;
+      setSupportReply("");
+      await loadDriverSupportMessages(selectedSupportId);
+      setMessage("Votre message a été envoyé à l'équipe YOUGO.");
+    } catch (e) {
+      Alert.alert("Assistance conducteur", e instanceof Error ? e.message : "Impossible d'envoyer votre message.");
+    } finally { setSupportLoading(false); }
+  }
+
+  useEffect(() => {
+    if (session && driver) void loadDriverSupport();
+    else { setSupportTickets([]); setSupportMessages([]); setSelectedSupportId(""); }
+  }, [session?.user.id, driver?.id]);
+
+  useEffect(() => {
+    if (selectedSupportId) {
+      void loadDriverSupportMessages(selectedSupportId).catch(e =>
+        setMessage(e instanceof Error ? e.message : "Conversation indisponible.")
+      );
+    } else setSupportMessages([]);
+  }, [selectedSupportId]);
 
   async function loadRideHistory() {
     if (!driver) return;
@@ -361,6 +453,45 @@ export default function App() {
               {ride.fare_estimate_gmd != null ? <Text style={styles.hint}>Tarif estimé : {Number(ride.fare_estimate_gmd).toFixed(0)} {ride.currency || "GMD"} (non confirmé comme revenu)</Text> : null}
             </View>)}
             <Text style={styles.hint}>Les revenus, commissions et paiements ne sont pas encore configurés. Les estimations de course ne sont pas des gains versés.</Text>
+          </View>
+          <View style={styles.panel}>
+            <Text style={styles.section}>Assistance conducteur</Text>
+            <Text style={styles.hint}>Signalez un problème et échangez directement avec l'équipe YOUGO. Vos demandes restent privées à votre compte chauffeur.</Text>
+            <View style={styles.row}>
+              {["Application", "Course", "Document", "Compte", "Sécurité", "Autre"].map(item =>
+                <TouchableOpacity key={item} onPress={() => setSupportCategory(item)} style={[styles.button, styles.secondary, supportCategory === item && { borderWidth: 2 }]}>
+                  <Text style={styles.secondaryText}>{item}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <TextInput style={[styles.input, { minHeight: 90, textAlignVertical: "top" }]} multiline maxLength={5000}
+              placeholder="Décrivez le problème (10 à 5 000 caractères)…"
+              value={supportDescription} onChangeText={setSupportDescription} />
+            <Action label={supportLoading ? "Envoi…" : "Envoyer un signalement"} onPress={createDriverSupportTicket} disabled={busy || supportLoading || supportDescription.trim().length < 10} />
+            <View style={styles.offer}>
+              <View style={styles.row}>
+                <Text style={styles.offerTitle}>Mes demandes ({supportTickets.length})</Text>
+                <Action label="Actualiser" onPress={loadDriverSupport} disabled={supportLoading} secondary />
+              </View>
+              {supportTickets.length === 0 ? <Text style={styles.hint}>Aucune demande d'assistance pour le moment.</Text> :
+                supportTickets.map(ticket => <TouchableOpacity key={ticket.id} onPress={() => setSelectedSupportId(ticket.id)} style={[styles.offer, selectedSupportId === ticket.id && { backgroundColor: "#FFF7E8" }]}>
+                  <Text style={styles.offerTitle}>{ticket.category} · {({open:"Ouvert",investigating:"En cours",resolved:"Résolu",closed:"Fermé"} as Record<string,string>)[ticket.status] ?? ticket.status}</Text>
+                  <Text style={styles.hint}>{ticket.description.slice(0, 110)}</Text>
+                  <Text style={styles.hint}>{new Date(ticket.created_at).toLocaleString()} · Réf. {ticket.id.slice(0, 8)}</Text>
+                </TouchableOpacity>)}
+            </View>
+            {selectedSupportId ? <View style={styles.offer}>
+              <Text style={styles.offerTitle}>Conversation avec YOUGO</Text>
+              {supportMessages.length === 0 ? <Text style={styles.hint}>Aucune réponse pour le moment. L'équipe YOUGO vous répondra ici.</Text> :
+                supportMessages.map(item => <View key={item.id} style={[styles.offer, { backgroundColor: item.author_role === "staff" ? "#F2F4F7" : "#FFF7E8", padding: 10, borderRadius: 10 }]}>
+                  <Text style={styles.offerTitle}>{item.author_role === "staff" ? "Équipe YOUGO" : "Vous"}</Text>
+                  <Text style={styles.hint}>{item.message}</Text>
+                  <Text style={styles.hint}>{new Date(item.created_at).toLocaleString()}</Text>
+                </View>)}
+              <TextInput style={[styles.input, { minHeight: 75, textAlignVertical: "top" }]} multiline maxLength={5000}
+                placeholder="Écrire un message à l'équipe YOUGO…" value={supportReply} onChangeText={setSupportReply} />
+              <Action label="Envoyer le message" onPress={sendDriverSupportReply} disabled={supportLoading || !supportReply.trim()} />
+            </View> : null}
           </View>
           <View style={styles.panel}>
             <Text style={styles.section}>Offres de course ({offers.length})</Text>
