@@ -129,7 +129,7 @@ const ENGLISH: Record<string, string> = {
   "Rôle du compte": "Account role", "ADMINISTRATEUR": "ADMINISTRATOR",
   "Ouvrir YOUGO Operations": "Open YOUGO Operations",
   "Le profil de ce compte n’a pas pu être vérifié. Réessaie ou contacte l’administrateur.": "This account profile could not be verified. Try again or contact the administrator.",
-  "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app."
+  "Compte connecté sans profil Client ou Admin autorisé dans cette application.": "Signed-in account has no Client or Admin profile enabled in this app.",
   "À propos de YOUGO": "About YOUGO",
   "YOUGO Client vous permet de demander une course en voiture ou en Tuk Tuk, de suivre son évolution et de consulter vos courses précédentes.": "YOUGO Client lets you request a car or Tuk Tuk ride, follow its progress and review previous rides.",
   "Version de l’application": "App version",
