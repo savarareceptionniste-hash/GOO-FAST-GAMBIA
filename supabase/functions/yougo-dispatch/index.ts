@@ -34,6 +34,19 @@ Deno.serve(async req=>{
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
    const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
   }
+  if(b.action==="get_ride_confirmation"){
+   if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
+   const {data:r,error:re}=await admin.from("rides").select("id,status,passenger_user_id,assigned_driver_profile_id,vehicle_category").eq("id",b.rideId).eq("passenger_user_id",u.id).maybeSingle();
+   if(re)throw re;if(!r)return json({error:"Ride not found"},404);
+   if(!["assigned","driver_arriving","arrived","in_progress","completed"].includes(r.status)||!r.assigned_driver_profile_id)return json({confirmation:null});
+   const {data:d,error:de}=await admin.from("driver_profiles").select("user_id").eq("id",r.assigned_driver_profile_id).single();if(de)throw de;
+   const [{data:p,error:pe},{data:v,error:ve}]=await Promise.all([
+    admin.from("profiles").select("full_name,phone").eq("id",d.user_id).single(),
+    admin.from("vehicles").select("category,make,model,registration_number").eq("driver_profile_id",r.assigned_driver_profile_id).eq("category",r.vehicle_category).eq("approval_status","approved").limit(1).maybeSingle()
+   ]);
+   if(pe)throw pe;if(ve)throw ve;
+   return json({confirmation:{driverName:p?.full_name??null,driverPhone:p?.phone??null,vehicleCategory:v?.category??r.vehicle_category,vehicleMake:v?.make??null,vehicleModel:v?.model??null,registrationNumber:v?.registration_number??null}});
+  }
   if(b.action==="get_offers"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
    if(de)throw de;if(!d)return json({offers:[]});
