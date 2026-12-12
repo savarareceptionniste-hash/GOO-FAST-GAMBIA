@@ -102,6 +102,8 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [language, setLanguage] = useState<Language>("en");
   const [showSettings, setShowSettings] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [menuSection, setMenuSection] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
@@ -256,11 +258,61 @@ export default function App() {
         <Text style={styles.brand}>YOUGO</Text>
         <Text style={styles.tagline}>Goo Fast Gambia</Text>
         <Text style={styles.heading}>{t(language, "Votre trajet commence ici")}</Text>
-        <TouchableOpacity style={styles.settingsLink} onPress={() => setShowSettings(true)}>
-          <Text style={styles.settingsLinkText}>⚙ {t(language, "Paramètres")}</Text>
+        <TouchableOpacity style={styles.settingsLink} accessibilityRole="button" accessibilityLabel={t(language, "Ouvrir le menu")} onPress={() => { setShowMenu(true); setShowSettings(false); setMenuSection(null); }}>
+          <Text style={styles.settingsLinkText}>☰ {t(language, "Menu")}</Text>
         </TouchableOpacity>
 
-        {showSettings ? (
+        {showMenu ? (
+          <View style={styles.panel}>
+            <View style={styles.menuHeader}>
+              <Text style={styles.section}>{menuSection ? t(language, menuSection) : t(language, "Menu client")}</Text>
+              <Action label={menuSection ? t(language, "Retour au menu") : t(language, "Fermer")} onPress={() => menuSection ? setMenuSection(null) : setShowMenu(false)} secondary />
+            </View>
+            {menuSection ? (
+              <View>
+                <Text style={styles.hint}>{menuSection === "Mon profil"
+                  ? t(language, "Consultez les informations de votre compte. La modification du profil sera intégrée dans cet espace client.")
+                  : menuSection === "Historique"
+                    ? t(language, "Vos courses récentes sont affichées sur le tableau de bord client.")
+                    : menuSection === "Paramètres"
+                      ? t(language, "Gérez la langue et les préférences de l’application.")
+                      : menuSection === "Modes de paiement"
+                        ? t(language, "Paiement en espèces disponible. Le paiement électronique n’est pas encore activé.")
+                        : t(language, "Cette rubrique est prévue dans YOUGO Client et sera activée lorsque son service sera prêt.")}</Text>
+                {menuSection === "Paramètres" ? <Action label={t(language, "Ouvrir les paramètres")} onPress={() => { setShowMenu(false); setShowSettings(true); }} /> : null}
+                {menuSection === "Historique" ? <Text style={styles.hint}>{t(language, "Consultez la section Mes dernières courses sur l’accueil client.")}</Text> : null}
+              </View>
+            ) : (
+              <View>
+                {[
+                  ["Mon profil", "Profil et informations personnelles"],
+                  ["Historique", "Courses précédentes et reçus"],
+                  ["Assistance", "Aide et contact YOUGO"],
+                  ["Adresses", "Domicile, travail et adresses favorites"],
+                  ["Paramètres", "Langue et préférences"],
+                  ["Réductions", "Codes promotionnels"],
+                  ["Modes de paiement", "Espèces et moyens électroniques"],
+                  ["Devenir conducteur", "Rejoindre le réseau de conducteurs"],
+                  ["Améliorer les cartes", "Signaler un lieu ou une erreur"],
+                  ["Compte entreprise", "Services pour les entreprises"],
+                  ["Sécurité", "Protection du compte"],
+                  ["Informations", "À propos de YOUGO et conditions"]
+                ].map(([label, description]) => (
+                  <TouchableOpacity key={label} style={styles.menuItem} onPress={() => {
+                    if (label === "Paramètres") { setShowMenu(false); setShowSettings(true); }
+                    else setMenuSection(label);
+                  }}>
+                    <View style={styles.menuItemText}>
+                      <Text style={styles.menuItemTitle}>{t(language, label)}</Text>
+                      <Text style={styles.hint}>{t(language, description)}</Text>
+                    </View>
+                    <Text style={styles.menuChevron}>›</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+        ) : showSettings ? (
           <View style={styles.panel}>
             <Text style={styles.section}>{t(language, "Paramètres")}</Text>
             <Text style={styles.label}>{t(language, "Langue de l’application")}</Text>
@@ -380,6 +432,11 @@ function Action({ label, onPress, disabled, secondary }: { label: string; onPres
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
   settingsLink: { alignSelf: "flex-end", marginBottom: 14, paddingVertical: 8, paddingHorizontal: 12 },
+  menuHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
+  menuItem: { flexDirection: "row", alignItems: "center", paddingVertical: 13, borderTopWidth: 1, borderTopColor: "#EAECF0" },
+  menuItemText: { flex: 1, paddingRight: 12 },
+  menuItemTitle: { color: "#101828", fontSize: 16, fontWeight: "700" },
+  menuChevron: { color: "#667085", fontSize: 28, paddingHorizontal: 8 },
   settingsLinkText: { color: "#8A5100", fontWeight: "800" },
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
