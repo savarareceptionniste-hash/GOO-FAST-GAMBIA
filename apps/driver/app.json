@@ -2,7 +2,6 @@
   "expo": {
     "name": "Yougo Driver",
     "slug": "yougo-driver",
-    "owner": "goo-fast-gambia",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
