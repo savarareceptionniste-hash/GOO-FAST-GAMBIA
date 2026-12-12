@@ -237,6 +237,7 @@ const ENGLISH: Record<string, string> = {
   "Une demande ne crée pas automatiquement un compte entreprise. L’ouverture, les conditions commerciales et toute facturation nécessitent une validation et un accord séparés de YOUGO.": "A request does not automatically create a business account. Account opening, commercial terms and any billing require separate YOUGO review and agreement.",
   "Impossible de préparer la demande.": "Could not prepare the request.",
   "Améliorer les cartes": "Improve maps",
+  "Envoyer le signalement": "Send report",
   "Aidez-nous à améliorer les lieux et les adresses affichés dans YOUGO.": "Help us improve the places and addresses shown in YOUGO.",
   "Type de signalement": "Report type",
   "Adresse incorrecte": "Incorrect address",
@@ -816,6 +817,44 @@ export default function App() {
   }
 
 
+  async function submitMapFeedback() {
+    if (!session || mapReportBusy) {
+      if (!session) Alert.alert(t(language, "Améliorer les cartes"), t(language, "Connectez-vous pour envoyer un signalement."));
+      return;
+    }
+    if (!mapPlaceName.trim() && !mapAddress.trim()) {
+      Alert.alert(t(language, "Améliorer les cartes"), t(language, "Saisissez au moins une adresse, un quartier ou un nom de lieu."));
+      return;
+    }
+    const description = [
+      t(language, "Type de signalement") + ": " + t(language, mapIssueType),
+      t(language, "Nom du lieu ou de l’établissement") + ": " + (mapPlaceName.trim() || "—"),
+      t(language, "Adresse ou quartier concerné") + ": " + (mapAddress.trim() || "—"),
+      t(language, "Description") + ": " + (mapIssueDescription.trim() || "—")
+    ].join(String.fromCharCode(10));
+    setMapReportBusy(true);
+    try {
+      const { data: ticket, error } = await supabase.from("incident_reports").insert({
+        ride_id: null, reporter_user_id: session.user.id,
+        category: "map_feedback", description
+      }).select("id").single();
+      if (error) throw error;
+      if (!ticket?.id) throw new Error(t(language, "Impossible d’enregistrer le signalement."));
+      const { error: messageError } = await supabase.from("support_messages").insert({
+        incident_report_id: ticket.id, author_user_id: session.user.id,
+        author_role: "customer", message: description
+      });
+      if (messageError) throw messageError;
+      setMapPlaceName(""); setMapAddress(""); setMapIssueDescription("");
+      await loadSupportMessages(ticket.id);
+      setMenuSection("Assistance");
+      await loadSupportTickets();
+      Alert.alert(t(language, "Améliorer les cartes"), t(language, "Signalement envoyé à l’équipe YOUGO."));
+    } catch (error) {
+      Alert.alert(t(language, "Améliorer les cartes"), error instanceof Error ? error.message : t(language, "Impossible d’enregistrer le signalement."));
+    } finally { setMapReportBusy(false); }
+  }
+
   async function shareSecurityRide(ride: Ride) {
     if (securityShareBusy) return;
     setSecurityShareBusy(true);
@@ -1373,29 +1412,7 @@ export default function App() {
                     <TextInput style={styles.input} value={mapAddress} onChangeText={setMapAddress} placeholder={t(language, "Adresse ou quartier concerné")} editable={!mapReportBusy} />
                     <Text style={styles.label}>{t(language, "Décrivez le problème (facultatif)")}</Text>
                     <TextInput style={[styles.input, { minHeight: 84, textAlignVertical: "top" }]} value={mapIssueDescription} onChangeText={setMapIssueDescription} multiline numberOfLines={4} editable={!mapReportBusy} />
-                    <Action label={mapReportBusy ? "…" : t(language, "Préparer le signalement")} disabled={mapReportBusy} onPress={async () => {
-                      if (!mapPlaceName.trim() && !mapAddress.trim()) {
-                        Alert.alert(t(language, "Améliorer les cartes"), t(language, "Saisissez au moins une adresse, un quartier ou un nom de lieu."));
-                        return;
-                      }
-                      setMapReportBusy(true);
-                      try {
-                        const message = [
-                          "YOUGO — " + t(language, "Améliorer les cartes"),
-                          t(language, "Type de signalement") + ": " + t(language, mapIssueType),
-                          t(language, "Nom du lieu ou de l’établissement") + ": " + (mapPlaceName.trim() || "—"),
-                          t(language, "Adresse ou quartier concerné") + ": " + (mapAddress.trim() || "—"),
-                          t(language, "Description") + ": " + (mapIssueDescription.trim() || "—"),
-                          t(language, "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.")
-                        ].join("\n");
-                        await Share.share({ message });
-                        Alert.alert(t(language, "Signalement préparé"), t(language, "Le message est prêt à être partagé. Choisissez vous-même un destinataire et envoyez-le. Il n’est pas transmis automatiquement à YOUGO."));
-                      } catch {
-                        Alert.alert(t(language, "Améliorer les cartes"), t(language, "Impossible de préparer le signalement."));
-                      } finally {
-                        setMapReportBusy(false);
-                      }
-                    }} />
+                    <Action label={mapReportBusy ? "…" : t(language, "Envoyer le signalement")} disabled={mapReportBusy || (!mapPlaceName.trim() && !mapAddress.trim())} onPress={submitMapFeedback} />
                     <Text style={styles.hint}>{t(language, "Les signalements servent à améliorer les cartes. Ils ne modifient pas immédiatement une adresse et ne garantissent pas sa correction.")}</Text>
                   </View>
                 ) : null}
@@ -1708,8 +1725,6 @@ export default function App() {
                             <Text style={styles.label}>{t(language, "Informations du chauffeur")}</Text>
                             <Text style={styles.hint}>{historyReceiptData[ride.id]?.driver?.driverName ?? t(language, "Chauffeur non renseigné")}</Text>
                             {historyReceiptData[ride.id]?.driver?.driverPhone ? <Text style={styles.hint}>{historyReceiptData[ride.id].driver?.driverPhone}</Text> : null}
-                            {historyReceiptData[ride.id]?.driver ? <Text style={styles.hint}>{[historyReceiptData[ride.id].driver?.vehicleMake, historyReceiptData[ride.id].driver?.vehicleModel].filter(Boolean).join(" ") || t(language, ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture")}</Text> : null}
-                            {historyReceiptData[ride.id]?.driver?.registrationNumber ? <Text style={styles.hint}>{t(language, "Immatriculation")}: {historyReceiptData[ride.id].driver?.registrationNumber}</Text> : null}
                             {historyReceiptData[ride.id]?.driver ? <Text style={styles.hint}>{[historyReceiptData[ride.id].driver?.vehicleMake, historyReceiptData[ride.id].driver?.vehicleModel].filter(Boolean).join(" ") || t(language, ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture")}</Text> : null}
                             {historyReceiptData[ride.id]?.driver?.registrationNumber ? <Text style={styles.hint}>{t(language, "Immatriculation")}: {historyReceiptData[ride.id].driver?.registrationNumber}</Text> : null}
                             <View style={styles.receiptDivider} />
