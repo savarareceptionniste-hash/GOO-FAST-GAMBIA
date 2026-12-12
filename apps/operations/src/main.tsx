@@ -125,7 +125,7 @@ function App() {
       if (firstError) throw firstError;
       setData({
         clients: ((clients.data ?? []) as Omit<ClientRow, "account_status" | "banned_until">[]).map(client => {
-          const status = (clientStatuses.data ?? []).find((item: { user_id: string }) => item.user_id === client.id);
+          const status = (clientStatuses.data ?? []).find((item: { user_id: string; account_status: string; banned_until: string | null }) => item.user_id === client.id);
           return { ...client, account_status: status?.account_status === "suspended" ? "suspended" as const : "active" as const, banned_until: status?.banned_until ?? null };
         }),
         drivers: (drivers.data ?? []) as unknown as DriverRow[],
@@ -290,7 +290,7 @@ function App() {
   async function changeClientAccountStatus(userId: string, action: "suspend" | "reactivate", label: string) {
     if (!supabase || clientAccountActionId) return;
     const verb = action === "suspend" ? "suspendre" : "réactiver";
-    if (!window.confirm(`Confirmer : ${verb} le compte client « ${label} » ? La connexion sera bloquée ou rétablie.`)) return;
+    if (!window.confirm(`Confirmer : ${verb} le compte client « ${label} » ? La connexion sera bloquée ou rétablie. Les jetons d’accès déjà émis peuvent rester valides jusqu’à leur expiration.`)) return;
     const reason = window.prompt("Motif administratif (facultatif) :") ?? "";
     setClientAccountActionId(userId); setError(""); setNotice("");
     try {
