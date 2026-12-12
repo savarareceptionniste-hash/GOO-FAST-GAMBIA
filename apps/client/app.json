@@ -5,9 +5,33 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "splash": { "backgroundColor": "#FFFFFF" },
-    "plugins": [["expo-location", { "locationWhenInUsePermission": "Yougo utilise votre position pour définir le départ de votre course." }]],
-    "ios": { "supportsTablet": true },
-    "android": { "package": "gm.yougo.client", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] }
+    "splash": {
+      "backgroundColor": "#FFFFFF"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yougo utilise votre position pour définir le départ de votre course."
+        }
+      ]
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "gm.yougo.client",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
+    },
+    "extra": {
+      "eas": {
+        "projectId": "629ada4a-b3f2-48fb-ae93-531cefa58938"
+      }
+    }
   }
 }
