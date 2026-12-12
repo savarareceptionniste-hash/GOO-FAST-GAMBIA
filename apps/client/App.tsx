@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
 type Ride = { id: string; status: string; vehicle_category: string; created_at: string };
+type RideEvent = { id: string; event_type: string; created_at: string };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -18,6 +19,7 @@ export default function App() {
   const [destLng, setDestLng] = useState("");
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [rides, setRides] = useState<Ride[]>([]);
+  const [rideEvents, setRideEvents] = useState<RideEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Connectez-vous pour commander un trajet.");
 
@@ -36,7 +38,18 @@ export default function App() {
         .select("id,status,vehicle_category,created_at")
         .eq("passenger_user_id", session.user.id)
         .order("created_at", { ascending: false }).limit(8);
-      if (active && !error && data) setRides(data as Ride[]);
+      if (active && !error && data) {
+        const nextRides = data as Ride[];
+        setRides(nextRides);
+        const currentRide = nextRides.find(ride => ACTIVE_RIDE_STATUSES.includes(ride.status));
+        if (currentRide) {
+          const { data: events } = await supabase.from("ride_events")
+            .select("id,event_type,created_at")
+            .eq("ride_id", currentRide.id)
+            .order("created_at", { ascending: false }).limit(8);
+          if (active && events) setRideEvents(events as RideEvent[]);
+        } else if (active) setRideEvents([]);
+      }
     };
     void load();
     const timer = setInterval(() => { void load(); }, 6000);
@@ -80,6 +93,10 @@ export default function App() {
   }
 
   async function requestRide() {
+    if (rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status))) {
+      Alert.alert("Course déjà en cours", "Attendez la fin ou la clôture de votre course actuelle avant d'en commander une autre.");
+      return;
+    }
     const lat = Number(destLat), lng = Number(destLng);
     if (!destLat.trim() || !destLng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       Alert.alert("Destination invalide", "Saisissez une latitude et une longitude valides.");
@@ -137,11 +154,32 @@ export default function App() {
             <Action label="Trouver un chauffeur" onPress={requestRide} disabled={busy} />
             <Text style={styles.status}>{message}</Text>
           </View>
+          {rides.some(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)) ? (
+            <View style={styles.panel}>
+              <Text style={styles.section}>Suivi de ma course</Text>
+              {rides.filter(ride => ACTIVE_RIDE_STATUSES.includes(ride.status)).slice(0, 1).map(ride => (
+                <View key={ride.id}>
+                  <Text style={styles.rideStatus}>{rideStatusLabel(ride.status)}</Text>
+                  <Text style={styles.hint}>Véhicule : {ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</Text>
+                  <Text style={styles.hint}>Référence : {ride.id.slice(0, 8)}</Text>
+                  <Text style={styles.label}>Dernières mises à jour</Text>
+                  {rideEvents.length === 0 ? <Text style={styles.hint}>En attente des nouvelles informations du chauffeur.</Text> :
+                    rideEvents.map(event => (
+                      <View key={event.id} style={styles.event}>
+                        <Text style={styles.eventTitle}>{eventLabel(event.event_type)}</Text>
+                        <Text style={styles.hint}>{new Date(event.created_at).toLocaleString()}</Text>
+                      </View>
+                    ))}
+                  <Text style={styles.hint}>Le statut est actualisé automatiquement. La position du chauffeur n'est pas encore affichée dans cette version.</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
           <View style={styles.panel}>
             <Text style={styles.section}>Mes dernières courses</Text>
             {rides.length === 0 ? <Text style={styles.hint}>Aucune course pour le moment.</Text> : rides.map(ride =>
               <View key={ride.id} style={styles.ride}>
-                <Text style={styles.rideStatus}>{ride.status.replace(/_/g, " ").toUpperCase()}</Text>
+                <Text style={styles.rideStatus}>{rideStatusLabel(ride.status)}</Text>
                 <Text style={styles.hint}>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} · {new Date(ride.created_at).toLocaleString()}</Text>
                 <Text style={styles.hint}>Référence : {ride.id.slice(0, 8)}</Text>
               </View>
@@ -154,6 +192,29 @@ export default function App() {
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+const ACTIVE_RIDE_STATUSES = ["requested", "searching", "offered", "assigned", "driver_arriving", "arrived", "in_progress", "incident_review"];
+
+function rideStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    requested: "DEMANDE ENREGISTRÉE", searching: "RECHERCHE D'UN CHAUFFEUR",
+    offered: "PROPOSITION ENVOYÉE À UN CHAUFFEUR", assigned: "CHAUFFEUR ATTRIBUÉ",
+    driver_arriving: "CHAUFFEUR EN APPROCHE", arrived: "CHAUFFEUR ARRIVÉ",
+    in_progress: "TRAJET EN COURS", completed: "TRAJET TERMINÉ",
+    cancelled_by_passenger: "ANNULÉ PAR LE CLIENT", cancelled_by_driver: "ANNULÉ PAR LE CHAUFFEUR",
+    no_driver_found: "AUCUN CHAUFFEUR DISPONIBLE", expired: "DEMANDE EXPIRÉE",
+    incident_review: "VÉRIFICATION EN COURS",
+  };
+  return labels[status] ?? status.replace(/_/g, " ").toUpperCase();
+}
+function eventLabel(event: string) {
+  const labels: Record<string, string> = {
+    ride_requested: "Demande de course créée", driver_offer_sent: "Un chauffeur a reçu la demande",
+    driver_assigned: "Un chauffeur a accepté la course", driver_offer_declined: "Un chauffeur n'a pas accepté",
+    driver_offer_expired: "La proposition a expiré", no_driver_found: "Aucun chauffeur admissible trouvé",
+  };
+  return labels[event] ?? event.replace(/_/g, " ");
 }
 
 function Action({ label, onPress, disabled, secondary }: { label: string; onPress: () => void | Promise<unknown>; disabled?: boolean; secondary?: boolean }) {
@@ -175,5 +236,5 @@ const styles = StyleSheet.create({
   buttonText: { color: "#1D2939", fontWeight: "800" }, secondaryText: { color: "#8A5100" }, disabled: { opacity: 0.5 },
   hint: { color: "#667085", fontSize: 13, lineHeight: 19, marginTop: 4 }, status: { color: "#175CD3", marginTop: 12, lineHeight: 21 },
   signed: { color: "#475467", marginBottom: 14 }, ride: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#EAECF0" },
-  rideStatus: { color: "#101828", fontWeight: "800" }, footer: { color: "#98A2B3", fontSize: 12, lineHeight: 18, marginTop: 16 },
+  rideStatus: { color: "#101828", fontWeight: "800" }, event: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: "#EAECF0" }, eventTitle: { color: "#344054", fontWeight: "700" }, footer: { color: "#98A2B3", fontSize: 12, lineHeight: 18, marginTop: 16 },
 });
