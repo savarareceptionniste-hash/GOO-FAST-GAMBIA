@@ -503,7 +503,7 @@ export default function App() {
   }
 
   async function respond(offerId: string, accept: boolean) {
-    if (driver?.approval_status !== "approved" || driver.availability !== "online") {
+    if (!driver || driver.approval_status !== "approved" || driver.availability !== "online") {
       setOffers(items => items.filter(item => item.id !== offerId));
       setMessage("Passez en ligne avec un GPS actif pour répondre à une offre.");
       return;
