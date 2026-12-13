@@ -172,7 +172,15 @@ export default function App() {
       }
       await send(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
       watch.current = await Location.watchPositionAsync({ accuracy: Location.Accuracy.Balanced, timeInterval: 15000, distanceInterval: 40 }, send);
-    })().catch(e => { if (active) setMessage(e instanceof Error ? e.message : "GPS indisponible."); });
+    })().catch(async e => {
+      if (!active) return;
+      // Do not leave a driver marked online when the initial GPS session
+      // could not be established; matching relies on a fresh location.
+      await dispatch("set_availability", { online: false }).catch(() => undefined);
+      if (!active) return;
+      setDriver(current => current ? { ...current, availability: "offline" } : current);
+      setMessage((e instanceof Error ? e.message : "GPS indisponible.") + " Vous avez été remis hors ligne pour protéger la qualité du Matching.");
+    });
     return () => { active = false; watch.current?.remove(); watch.current = null; };
   }, [session, driver?.id, driver?.approval_status, driver?.availability]);
 
