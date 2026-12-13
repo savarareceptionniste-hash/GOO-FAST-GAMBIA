@@ -82,8 +82,8 @@ const ENGLISH: Record<string, string> = {
   "La recherche de destination a échoué.": "Destination search failed.",
   "Trouver un chauffeur": "Find a driver", "Suivi de ma course": "Track my ride",
   "Recherche d’un chauffeur": "Finding a driver", "YOUGO recherche un chauffeur près de vous.": "YOUGO is looking for a driver near you.",
-  "Votre demande est envoyée au chauffeur disponible le plus proche.": "Your request is sent to the nearest eligible driver.",
-  "En attente de la réponse du chauffeur…": "Waiting for the driver to respond…",
+  "Votre demande est proposée aux chauffeurs disponibles à proximité. Le premier à accepter obtient la course.": "Your request is sent to the nearest eligible driver.",
+  "En attente des réponses des chauffeurs de la zone…": "Waiting for the driver to respond…",
   "Recherche en cours": "Searching", "Demande envoyée": "Request sent",
   "Chauffeur confirmé": "Driver confirmed", "Votre chauffeur a accepté la course.": "Your driver has accepted the ride.",
   "Chauffeur": "Driver", "Véhicule": "Vehicle", "Immatriculation": "Registration",
@@ -1159,6 +1159,9 @@ export default function App() {
         const nextRides = data as Ride[];
         setRides(nextRides);
         const currentRide = nextRides.find(ride => ACTIVE_RIDE_STATUSES.includes(ride.status));
+        if (currentRide && ["searching", "offered"].includes(currentRide.status)) {
+          try { await dispatch("refresh_dispatch", { rideId: currentRide.id }); } catch { /* the next polling cycle retries */ }
+        }
         if (currentRide && ["assigned", "driver_arriving", "arrived", "in_progress", "completed"].includes(currentRide.status)) {
           try {
             const detail = await dispatch("get_ride_confirmation", { rideId: currentRide.id });
