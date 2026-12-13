@@ -358,12 +358,12 @@ function rideStatusLabel(status: string, language: Language) {
 
 function eventLabel(event: string, language: Language) {
   const fr: Record<string, string> = {
-    ride_requested: "Demande de course créée", driver_offer_sent: "Un chauffeur a reçu la demande",
+    ride_requested: "Demande de course créée", dispatch_round_started: "Recherche élargie aux chauffeurs proches", driver_offer_sent: "Un chauffeur a reçu la demande",
     driver_assigned: "Un chauffeur a accepté la course", driver_offer_declined: "Un chauffeur n'a pas accepté",
     driver_offer_expired: "La proposition a expiré", no_driver_found: "Aucun chauffeur admissible trouvé"
   };
   const en: Record<string, string> = {
-    ride_requested: "Ride request created", driver_offer_sent: "A driver received the request",
+    ride_requested: "Ride request created", dispatch_round_started: "Search expanded to nearby drivers", driver_offer_sent: "A driver received the request",
     driver_assigned: "A driver accepted the ride", driver_offer_declined: "A driver declined the request",
     driver_offer_expired: "The offer expired", no_driver_found: "No eligible driver found"
   };
