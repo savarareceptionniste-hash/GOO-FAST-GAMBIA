@@ -513,6 +513,9 @@ function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; 
 
 type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; profiles?: { account_role: string } | { account_role: string }[] | null; };
 type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "driver" | "staff"; message: string; created_at: string; };
+function supportReporterRole(ticket: SupportTicket): string | undefined {
+  return Array.isArray(ticket.profiles) ? ticket.profiles[0]?.account_role : supportReporterRole(ticket);
+}
 
 function SupportInbox({ client, session, onNotice, onError }: {
   client: NonNullable<typeof supabase>; session: Session; onNotice: (value: string) => void; onError: (value: string) => void;
@@ -590,13 +593,13 @@ function SupportInbox({ client, session, onNotice, onError }: {
         {tickets.length === 0 && !loading ? <p>Aucun signalement reçu.</p> : filteredTickets.length === 0 ? <p>Aucun signalement ne correspond au filtre.</p> : filteredTickets.map(ticket =>
           <button key={ticket.id} className={selectedId === ticket.id ? "support-ticket selected" : "support-ticket"} onClick={() => setSelectedId(ticket.id)}>
             <strong>{ticket.category}</strong><span>{ticket.description.slice(0, 100)}</span><small>{formatDate(ticket.created_at)} · {ticket.status}</small>
-            <small className="mono">{ticket.id.slice(0, 8)} · {ticket.profiles?.account_role === "driver" ? "Chauffeur" : "Client"} {ticket.reporter_user_id.slice(0, 8)}</small>
+            <small className="mono">{ticket.id.slice(0, 8)} · {supportReporterRole(ticket) === "driver" ? "Chauffeur" : "Client"} {ticket.reporter_user_id.slice(0, 8)}</small>
           </button>)}
       </div>
     </div><div className="support-detail">
       {!selected ? <p>Sélectionnez un signalement pour afficher la conversation.</p> : <>
         <h3>{selected.category}</h3><p>{selected.description}</p>
-        <p className="muted">{selected.profiles?.account_role === "driver" ? "Chauffeur" : "Client"} : <span className="mono">{selected.reporter_user_id}</span></p>
+        <p className="muted">{supportReporterRole(selected) === "driver" ? "Chauffeur" : "Client"} : <span className="mono">{selected.reporter_user_id}</span></p>
         <p className="muted">Course : <span className="mono">{selected.ride_id ?? "Demande générale"}</span></p>
         <div className="support-status"><label>Statut<select value={status} onChange={event => setStatus(event.target.value)}>
           <option value="open">Ouvert</option><option value="investigating">En cours d’examen</option><option value="resolved">Résolu</option><option value="closed">Fermé</option>
