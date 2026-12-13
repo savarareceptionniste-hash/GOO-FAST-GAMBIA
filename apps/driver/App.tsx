@@ -162,8 +162,10 @@ export default function App() {
         }
         const validOffers = pending.filter(item => new Date(item.expires_at).getTime() > now);
         const currentIds = new Set(validOffers.map(item => item.id));
-        if (hasLoadedOffers.current) {
-          const fresh = validOffers.filter(item => !knownOfferIds.current.has(item.id));
+        {
+          const fresh = hasLoadedOffers.current
+            ? validOffers.filter(item => !knownOfferIds.current.has(item.id))
+            : validOffers;
           if (fresh.length) {
             const offer = fresh[0];
             const vehicleLabel = offer.ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture";
@@ -463,7 +465,7 @@ export default function App() {
     } catch (e) {
       const detail = e instanceof Error ? e.message : "Réponse impossible.";
       const normalized = detail.toLowerCase();
-      if (normalized.includes("expired") || normalized.includes("expire") || normalized.includes("taken") || normalized.includes("already") || normalized.includes("accepted") || normalized.includes("not found")) {
+      if (normalized.includes("expired") || normalized.includes("expire") || normalized.includes("taken") || normalized.includes("already") || normalized.includes("accepted") || normalized.includes("not found") || normalized.includes("unavailable")) {
         setOffers(items => items.filter(item => item.id !== offerId));
         setMessage(normalized.includes("expir") ? "Cette offre a expiré." : "Cette course vient d\u0027être acceptée par un autre chauffeur ou n\u0027est plus disponible.");
         void dispatch("get_offers").then(result => setOffers(((result.offers ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()))).catch(() => undefined);
