@@ -40,6 +40,7 @@ export default function App() {
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
   const [busy, setBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<"home" | "courses" | "earnings" | "support" | "profile">("home");
   const [message, setMessage] = useState("Connectez-vous ou créez votre compte chauffeur.");
   const watch = useRef<Location.LocationSubscription | null>(null);
 
@@ -76,7 +77,7 @@ export default function App() {
 
   useEffect(() => {
     if (session) void refreshDriver();
-    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]); setLicenceNumber(""); setServiceArea(""); }
+    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]); setLicenceNumber(""); setServiceArea(""); setActiveTab("home"); }
   }, [session]);
 
   useEffect(() => {
@@ -399,7 +400,14 @@ export default function App() {
           <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
         </View> : <>
           <Text style={styles.signed}>Connecté : {session.user.email}</Text>
-          <View style={styles.panel}>
+          <View style={styles.homeHeader}><View style={{flex:1}}><Text style={styles.eyebrow}>YOUGO DRIVER · ESPACE PARTENAIRE</Text><Text style={styles.homeTitle}>Votre journée,{"\n"}en toute simplicité.</Text><Text style={styles.homeSubtitle}>Gérez vos courses et votre activité depuis un seul endroit.</Text></View><View style={styles.avatar}><Text style={styles.avatarText}>Y</Text></View></View>
+          <View style={styles.statusCard}><View style={styles.statusTop}><View><Text style={styles.cardEyebrow}>VOTRE DISPONIBILITÉ</Text><Text style={styles.statusHeadline}>{driver?.availability === "online" ? "Vous êtes en ligne" : driver?.availability === "on_trip" ? "Course en cours" : "Vous êtes hors ligne"}</Text><Text style={styles.statusCaption}>{driver?.approval_status === "approved" ? "Compte chauffeur approuvé" : "Validation du compte requise"}</Text></View><View style={[styles.statusDot,driver?.availability === "online" && styles.statusDotOnline]}/></View>{driver?.approval_status === "approved" ? <Action label={driver.availability === "online" ? "Passer hors ligne" : "Passer en ligne"} onPress={toggleAvailability} disabled={busy || driver.availability === "on_trip"}/> : <Text style={styles.statusCaption}>Complétez votre dossier et attendez l'approbation YOUGO pour recevoir des courses.</Text>}</View>
+          <View style={styles.metricGrid}><View style={styles.metricCard}><Text style={styles.metricLabel}>COURSES TERMINÉES</Text><Text style={styles.metricValue}>{rideHistory.filter(item=>item.status==="completed").length}</Text><Text style={styles.metricFoot}>Sur les 30 dernières chargées</Text></View><View style={styles.metricCard}><Text style={styles.metricLabel}>OFFRES ACTIVES</Text><Text style={styles.metricValue}>{offers.length}</Text><Text style={styles.metricFoot}>Propositions en attente</Text></View></View>
+          <View style={styles.sectionIntro}><Text style={styles.sectionTitle}>Accès rapide</Text><Text style={styles.sectionDescription}>Les outils essentiels de votre activité.</Text></View>
+          <View style={styles.quickGrid}><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("courses")}><Text style={styles.quickIcon}>↗</Text><Text style={styles.quickTitle}>Mes courses</Text><Text style={styles.quickDescription}>Offres et course active</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("earnings")}><Text style={styles.quickIcon}>GMD</Text><Text style={styles.quickTitle}>Mes revenus</Text><Text style={styles.quickDescription}>Bientôt disponible</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("support")}><Text style={styles.quickIcon}>?</Text><Text style={styles.quickTitle}>Assistance</Text><Text style={styles.quickDescription}>Contacter YOUGO</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("profile")}><Text style={styles.quickIcon}>◎</Text><Text style={styles.quickTitle}>Mon profil</Text><Text style={styles.quickDescription}>Compte et documents</Text></TouchableOpacity></View>
+          <View style={styles.tabBar}>{([{id:"home",label:"Accueil",symbol:"⌂"},{id:"courses",label:"Courses",symbol:"↗"},{id:"earnings",label:"Revenus",symbol:"GMD"},{id:"support",label:"Aide",symbol:"?"},{id:"profile",label:"Profil",symbol:"◎"}] as const).map(tab=><TouchableOpacity key={tab.id} onPress={()=>setActiveTab(tab.id)} style={[styles.tabItem,activeTab===tab.id&&styles.tabItemActive]}><Text style={[styles.tabSymbol,activeTab===tab.id&&styles.tabTextActive]}>{tab.symbol}</Text><Text style={[styles.tabLabel,activeTab===tab.id&&styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>)}</View>
+                    {activeTab === "profile" && <>
+<View style={styles.panel}>
             <Text style={styles.section}>Compte chauffeur</Text>
             <Text style={styles.status}>Validation : {driver?.approval_status ?? "chargement"}</Text>
             <Text style={styles.status}>Disponibilité : {driver?.availability ?? "hors ligne"}</Text>
@@ -438,7 +446,9 @@ export default function App() {
             </View>)}
             {documents.length === 0 ? <Text style={styles.hint}>Aucun document transmis pour le moment.</Text> : documents.map(doc => <Text key={doc.id} style={styles.hint}>{({driver_licence:"Permis",national_id:"Pièce d'identité",vehicle_registration:"Carte grise",vehicle_insurance:"Assurance"} as Record<string,string>)[doc.document_type] ?? doc.document_type} — {({pending:"En attente",approved:"Approuvé",rejected:"À corriger"} as Record<string,string>)[doc.review_status] ?? doc.review_status}</Text>)}
           </View>
-          {activeRide ? <View style={styles.panel}>
+                    </>}
+          {activeTab === "courses" && <>
+{activeRide ? <View style={styles.panel}>
             <Text style={styles.section}>{activeRide.status === "arrived" ? "Vous êtes arrivé" : activeRide.status === "in_progress" ? "Course en cours" : "Course acceptée"}</Text>
             <Text style={styles.hint}>Référence : {activeRide.id.slice(0, 8)}</Text>
             <Text style={styles.hint}>Prise en charge : {activeRide.pickup_lat.toFixed(5)}, {activeRide.pickup_lng.toFixed(5)}</Text>
@@ -450,7 +460,9 @@ export default function App() {
             {activeRide.status === "arrived" ? <Action label="Démarrer la course" onPress={() => updateRideStatus("in_progress")} disabled={busy} /> : null}
             {activeRide.status === "in_progress" ? <Action label="Terminer la course" onPress={() => updateRideStatus("completed")} disabled={busy} /> : null}
           </View> : null}
-          <View style={styles.panel}>
+                    </>}
+          {activeTab === "courses" && <>
+<View style={styles.panel}>
             <Text style={styles.section}>Historique des courses</Text>
             <Action label="Actualiser l'historique" onPress={loadRideHistory} disabled={busy} secondary />
             {rideHistory.length === 0 ? <Text style={styles.hint}>Aucune course enregistrée pour ce compte.</Text> : rideHistory.map(ride => <View key={ride.id} style={styles.offer}>
@@ -460,7 +472,9 @@ export default function App() {
             </View>)}
             <Text style={styles.hint}>Les revenus, commissions et paiements ne sont pas encore configurés. Les estimations de course ne sont pas des gains versés.</Text>
           </View>
-          <View style={styles.panel}>
+                    </>}
+          {activeTab === "support" && <>
+<View style={styles.panel}>
             <Text style={styles.section}>Assistance conducteur</Text>
             <Text style={styles.hint}>Signalez un problème et échangez directement avec l'équipe YOUGO. Vos demandes restent privées à votre compte chauffeur.</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
@@ -499,7 +513,9 @@ export default function App() {
               <Action label="Envoyer le message" onPress={sendDriverSupportReply} disabled={supportLoading || !supportReply.trim()} />
             </View> : null}
           </View>
-          <View style={styles.panel}>
+                    </>}
+          {activeTab === "courses" && <>
+<View style={styles.panel}>
             <Text style={styles.section}>Offres de course ({offers.length})</Text>
             {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
               offers.map(offer => <View key={offer.id} style={styles.offer}>
@@ -515,7 +531,9 @@ export default function App() {
                 </View>
               </View>)}
           </View>
-          <Action label="Se déconnecter" onPress={() => supabase.auth.signOut()} secondary />
+                    </>}
+          {activeTab === "earnings" && <View style={styles.panel}><Text style={styles.section}>Mes revenus</Text><View style={styles.earningsPlaceholder}><Text style={styles.earningsIcon}>GMD</Text><Text style={styles.earningsTitle}>Votre portefeuille arrive bientôt</Text><Text style={styles.hint}>Les tarifs, commissions YOUGO et moyens de paiement doivent être configurés avant d'afficher des gains ou un solde réel.</Text></View><Text style={styles.hint}>Les estimations de course ne sont pas des revenus confirmés ni des paiements effectués.</Text></View>}
+<Action label="Se déconnecter" onPress={() => supabase.auth.signOut()} secondary />
         </>}
         {busy ? <ActivityIndicator style={{ margin: 16 }} color="#F5A623" /> : null}
         <Text style={styles.footer}>GPS actif au premier plan uniquement. Notifications push et suivi en arrière-plan non configurés.</Text>
@@ -538,7 +556,8 @@ function Action({ label, onPress, disabled, secondary }: { label: string; onPres
   </TouchableOpacity>;
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F7F8FA" }, content: { padding: 24, paddingBottom: 48 },
+  screen: { flex: 1, backgroundColor: "#F5F6F8" }, content: { padding: 20, paddingBottom: 48 },
+  homeHeader:{flexDirection:"row",alignItems:"flex-start",justifyContent:"space-between",marginTop:18,marginBottom:20},eyebrow:{color:"#8A5100",fontSize:10,fontWeight:"900",letterSpacing:1.5},homeTitle:{color:"#101828",fontSize:29,lineHeight:34,fontWeight:"900",marginTop:9},homeSubtitle:{color:"#667085",fontSize:13,lineHeight:19,marginTop:8,maxWidth:270},avatar:{width:46,height:46,borderRadius:16,backgroundColor:"#F5A623",alignItems:"center",justifyContent:"center"},avatarText:{color:"#17202D",fontWeight:"900",fontSize:22},statusCard:{backgroundColor:"#17202D",borderRadius:20,padding:18,marginBottom:14},statusTop:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:12},cardEyebrow:{color:"#F5C46D",fontSize:10,fontWeight:"900",letterSpacing:1.2},statusHeadline:{color:"#FFFFFF",fontSize:21,fontWeight:"900",marginTop:7},statusCaption:{color:"#D0D5DD",fontSize:12,lineHeight:18,marginTop:5},statusDot:{width:12,height:12,borderRadius:6,backgroundColor:"#98A2B3"},statusDotOnline:{backgroundColor:"#32D583"},metricGrid:{flexDirection:"row",gap:10,marginBottom:22},metricCard:{flex:1,backgroundColor:"#FFFFFF",borderRadius:16,padding:15,borderWidth:1,borderColor:"#EAECF0"},metricLabel:{color:"#667085",fontSize:9,fontWeight:"900",letterSpacing:1},metricValue:{color:"#101828",fontSize:27,fontWeight:"900",marginTop:7},metricFoot:{color:"#667085",fontSize:10,marginTop:3},sectionIntro:{marginBottom:12},sectionTitle:{color:"#101828",fontSize:19,fontWeight:"900"},sectionDescription:{color:"#667085",fontSize:12,marginTop:4},quickGrid:{flexDirection:"row",flexWrap:"wrap",gap:10,marginBottom:20},quickCard:{width:"48%",flexGrow:1,minHeight:116,backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:14},quickIcon:{color:"#9B6100",fontSize:17,fontWeight:"900",marginBottom:9},quickTitle:{color:"#101828",fontSize:14,fontWeight:"900"},quickDescription:{color:"#667085",fontSize:11,marginTop:4},tabBar:{flexDirection:"row",justifyContent:"space-between",backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:5,marginBottom:18},tabItem:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:9,borderRadius:12},tabItemActive:{backgroundColor:"#FFF3D9"},tabSymbol:{color:"#667085",fontSize:14,fontWeight:"900"},tabLabel:{color:"#667085",fontSize:10,fontWeight:"700",marginTop:3},tabTextActive:{color:"#8A5100"},earningsPlaceholder:{backgroundColor:"#F8FAFC",borderRadius:14,borderWidth:1,borderColor:"#EAECF0",padding:18,alignItems:"center"},earningsIcon:{color:"#9B6100",fontWeight:"900",fontSize:20},earningsTitle:{color:"#101828",fontWeight:"900",fontSize:16,marginTop:10,textAlign:"center"},
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
   panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
