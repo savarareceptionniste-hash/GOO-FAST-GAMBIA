@@ -8,7 +8,7 @@ import { dispatch, supabase } from "./src/lib/supabase";
 
 type Driver = { id: string; approval_status: string; availability: string; application_submitted_at?: string | null };
 type Vehicle = { id: string; category: string; approval_status: string };
-type DriverDocument = { id: string; document_type: string; entity_type: string; review_status: string; created_at: string; reviewed_at: string | null };
+type DriverDocument = { id: string; document_type: string; entity_type: string; entity_id: string; review_status: string; created_at: string; reviewed_at: string | null };
 type DriverRideHistory = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string; completed_at: string | null };
 type DriverSupportTicket = { id: string; ride_id: string | null; category: string; description: string; status: string; created_at: string };
 type DriverSupportMessage = { id: string; author_role: "driver" | "staff"; message: string; created_at: string };
@@ -117,7 +117,7 @@ export default function App() {
       const [driverProfileResult, userProfileResult, documentResult, historyResult] = await Promise.all([
         supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
         supabase.from("profiles").select("full_name,phone,address").eq("id", requestedUserId).maybeSingle(),
-        supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false }),
+        supabase.from("driver_documents").select("id,document_type,entity_type,entity_id,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false }),
         supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,completed_at").eq("assigned_driver_profile_id", result.driver.id).order("requested_at", { ascending: false }).limit(30)
       ]);
       if (driverProfileResult.error) throw driverProfileResult.error;
@@ -496,15 +496,29 @@ export default function App() {
         Alert.alert("Fichier trop volumineux", "La taille maximale autorisée est de 10 Mo.");
         return;
       }
-      const mimeType = asset.mimeType || (asset.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : asset.name.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg");
-      if (!["application/pdf", "image/jpeg", "image/png"].includes(mimeType)) {
-        Alert.alert("Format non accepté", "Choisissez un fichier PDF, JPG ou PNG.");
+      const fileName = asset.name.trim();
+      const fileExtension = fileName.includes(".") ? fileName.split(".").pop()!.toLowerCase() : "";
+      const extensionToMime: Record<string, string> = {
+        pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png"
+      };
+      const expectedMime = extensionToMime[fileExtension];
+      if (!expectedMime) {
+        Alert.alert("Format non accepté", "Le fichier doit porter une extension PDF, JPG, JPEG ou PNG.");
         return;
       }
-      const extension = mimeType === "application/pdf" ? "pdf" : mimeType === "image/png" ? "png" : "jpg";
-      const baseName = asset.name.replace(/\\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(-70) || "document";
+      const mimeType = asset.mimeType || expectedMime;
+      if (mimeType !== expectedMime) {
+        Alert.alert("Format incohérent", "Le type réel annoncé par le sélecteur ne correspond pas à l'extension du fichier. Choisissez à nouveau le document original.");
+        return;
+      }
+      const extension = fileExtension === "jpeg" ? "jpg" : fileExtension;
+      const baseName = fileName.replace(/\\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(-70) || "document";
       uploadedPath = session.user.id + "/" + driver.id + "/" + Date.now() + "_" + baseName + "." + extension;
       const blob = await (await fetch(asset.uri)).blob();
+      if (!blob.size || blob.size > 10 * 1024 * 1024) {
+        Alert.alert("Fichier invalide", "Le fichier est vide ou dépasse la limite de 10 Mo.");
+        return;
+      }
       const { error: uploadError } = await supabase.storage.from("yougo-driver-documents").upload(uploadedPath, blob, { contentType: mimeType, upsert: false });
       if (uploadError) throw uploadError;
       const { error: insertError } = await supabase.from("driver_documents").insert({
@@ -520,14 +534,22 @@ export default function App() {
         uploadedPath = null;
         throw insertError;
       }
+      // From this point, both the private object and its database record exist.
+      // A later refresh failure must not be reported as an upload failure.
+      uploadedPath = null;
       const { data, error: readError } = await supabase.from("driver_documents")
-        .select("id,document_type,entity_type,review_status,created_at,reviewed_at")
+        .select("id,document_type,entity_type,entity_id,review_status,created_at,reviewed_at")
         .eq("driver_profile_id", driver.id).order("created_at", { ascending: false });
-      if (readError) throw readError;
+      if (readError) {
+        setMessage("Document transmis avec succès. L'actualisation de la liste a échoué ; réessayez de l'actualiser dans quelques instants.");
+        Alert.alert("Document transmis", "Votre document est bien enregistré. La liste des statuts n'a pas pu être actualisée.");
+        return;
+      }
       setDocuments((data ?? []) as DriverDocument[]);
       setMessage("Document envoyé. Son statut est maintenant « en attente » jusqu'à la vérification de YOUGO.");
       Alert.alert("Document envoyé", "Le document a été transmis à l'équipe YOUGO pour vérification.");
     } catch (e) {
+      if (uploadedPath) await supabase.storage.from("yougo-driver-documents").remove([uploadedPath]).catch(() => undefined);
       Alert.alert("Envoi du document", e instanceof Error ? e.message : "Impossible d'envoyer ce document.");
     } finally { setBusy(false); }
   }
