@@ -64,3 +64,11 @@
 .roadmap-live{color:#027a48}.roadmap-next{color:#175cd3}.roadmap-later{color:#b54708}
 @media(max-width:900px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.overview-map{grid-row:auto}}
 @media(max-width:600px){.welcome-panel{align-items:flex-start;flex-direction:column;padding:19px}.system-pill{white-space:normal}.overview-kpis{gap:9px}.overview-kpi{padding:13px}.overview-kpi strong{font-size:26px}.shortcut-grid{grid-template-columns:1fr}}
+
+.matching-page{display:grid;gap:16px}
+.matching-page>.panel{min-width:0}
+.matching-page .overview-kpis{margin-top:12px}
+.matching-page .table-wrap{max-width:100%;overflow-x:auto}
+.matching-page table{min-width:760px}
+.matching-page .panel-heading p{max-width:720px}
+@media(max-width:650px){.matching-page .overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.matching-page .overview-kpi{padding:12px}.matching-page .overview-kpi strong{font-size:25px}}
