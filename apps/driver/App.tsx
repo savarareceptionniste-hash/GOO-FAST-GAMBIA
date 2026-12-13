@@ -11,7 +11,7 @@ type DriverDocument = { id: string; document_type: string; entity_type: string; 
 type DriverRideHistory = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string; completed_at: string | null };
 type DriverSupportTicket = { id: string; ride_id: string | null; category: string; description: string; status: string; created_at: string };
 type DriverSupportMessage = { id: string; author_role: "driver" | "staff"; message: string; created_at: string };
-type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string } };
+type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string; dispatch_round: number } };
 type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number };
 
 export default function App() {
@@ -33,6 +33,7 @@ export default function App() {
   const [licenceNumber, setLicenceNumber] = useState("");
   const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [clock, setClock] = useState(Date.now());
   const [activeRide, setActiveRide] = useState<DriverActiveRide | null>(null);
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [registration, setRegistration] = useState("");
@@ -41,6 +42,11 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Connectez-vous ou créez votre compte chauffeur.");
   const watch = useRef<Location.LocationSubscription | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
@@ -502,7 +508,7 @@ export default function App() {
                 <Text style={styles.hint}>Destination : {offer.ride.destination_lat.toFixed(5)}, {offer.ride.destination_lng.toFixed(5)}</Text>
                 <Text style={styles.hint}>Distance directe estimée : {straightLineKm(offer.ride.pickup_lat, offer.ride.pickup_lng, offer.ride.destination_lat, offer.ride.destination_lng).toFixed(1)} km (hors détour routier)</Text>
                 {offer.ride.fare_estimate_gmd != null ? <Text style={styles.hint}>Estimation : {Number(offer.ride.fare_estimate_gmd).toFixed(0)} {offer.ride.currency || "GMD"}</Text> : <Text style={styles.hint}>Tarif non estimé — à confirmer avec le passager.</Text>}
-                <Text style={styles.hint}>Expire à {new Date(offer.expires_at).toLocaleTimeString()}</Text>
+                <Text style={styles.hint}>Temps restant : {Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000))} s · Tour {offer.ride.dispatch_round}/3</Text>
                 <View style={styles.row}>
                   <Action label="Accepter" onPress={() => respond(offer.id, true)} disabled={busy} />
                   <Action label="Refuser" onPress={() => respond(offer.id, false)} disabled={busy} secondary />
