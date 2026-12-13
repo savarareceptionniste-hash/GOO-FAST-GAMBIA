@@ -511,7 +511,7 @@ function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; 
 }
 
 
-type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; profiles?: { account_role: string } | null; };
+type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; profiles?: { account_role: string } | { account_role: string }[] | null; };
 type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "driver" | "staff"; message: string; created_at: string; };
 
 function SupportInbox({ client, session, onNotice, onError }: {
