@@ -5,10 +5,66 @@ const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 const GPS_MAX_AGE_SECONDS=120, GPS_MAX_ACCURACY_METERS=100, OFFER_TTL_SECONDS=25;
 const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:cors});
 function distance(a:number,b:number,c:number,d:number){const r=(v:number)=>v*Math.PI/180, x=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+async function sendExpoPushMessages(tokens:Array<{id:string;expo_push_token:string}>,rideId:string){
+ const messages=tokens.map(t=>({
+  to:t.expo_push_token,
+  title:"Nouvelle course YOUGO",
+  body:"Une demande de course est disponible. Ouvrez YOUGO Driver pour répondre.",
+  sound:"default",
+  priority:"high",
+  ttl:25,
+  channelId:"driver-offers",
+  data:{type:"new_ride_offer",rideId}
+ }));
+ for(let offset=0;offset<messages.length;offset+=100){
+  const batch=messages.slice(offset,offset+100);
+  const batchTokens=tokens.slice(offset,offset+100);
+  try{
+   const response=await fetch("https://exp.host/--/api/v2/push/send",{
+    method:"POST",
+    headers:{"Accept":"application/json","Content-Type":"application/json"},
+    body:JSON.stringify(batch)
+   });
+   if(!response.ok){console.error("Expo push request failed",response.status);continue;}
+   const result=await response.json();
+   const tickets=Array.isArray(result?.data)?result.data:[];
+   const staleIds:string[]=[];
+   tickets.forEach((ticket:any,index:number)=>{
+    if(ticket?.status==="error"&&ticket?.details?.error==="DeviceNotRegistered"&&batchTokens[index]){
+     staleIds.push(batchTokens[index].id);
+    }
+   });
+   if(staleIds.length){
+    await admin.from("driver_push_tokens").update({is_active:false,updated_at:new Date().toISOString()}).in("id",staleIds);
+   }
+  }catch(error){console.error("Expo push delivery failed",error);}
+ }
+}
+async function notifyDriversForRide(rideId:string){
+ const now=new Date().toISOString();
+ const {data:offers,error:offersError}=await admin.from("ride_offers")
+  .select("driver_profile_id").eq("ride_id",rideId).eq("status","pending").gt("expires_at",now);
+ if(offersError)throw offersError;
+ const offeredIds=[...new Set((offers??[]).map(x=>x.driver_profile_id))];
+ if(!offeredIds.length)return;
+ const {data:drivers,error:driversError}=await admin.from("driver_profiles")
+  .select("id").in("id",offeredIds).eq("approval_status","approved").eq("availability","online");
+ if(driversError)throw driversError;
+ const driverIds=(drivers??[]).map(x=>x.id);
+ if(!driverIds.length)return;
+ const {data:tokens,error:tokensError}=await admin.from("driver_push_tokens")
+  .select("id,expo_push_token").in("driver_profile_id",driverIds).eq("is_active",true);
+ if(tokensError)throw tokensError;
+ if(tokens?.length)await sendExpoPushMessages(tokens,rideId);
+}
 async function nextOffer(id:string){
  const {data,error}=await admin.rpc("dispatch_next_ride_round",{p_ride_id:id});
  if(error)throw error;
- return data??{assigned:false,reason:"dispatch_unavailable"};
+ const result=data??{assigned:false,reason:"dispatch_unavailable"};
+ if(result.reason==="offers_sent"){
+  try{await notifyDriversForRide(id);}catch(pushError){console.error("Could not notify offered drivers",pushError);}
+ }
+ return result;
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});if(req.method!=="POST")return json({error:"Method not allowed"},405);
@@ -16,6 +72,30 @@ Deno.serve(async req=>{
   const ah=req.headers.get("Authorization");if(!ah?.startsWith("Bearer "))return json({error:"Authentication required"},401);
   const uc=createClient(URL,ANON,{global:{headers:{Authorization:ah}},auth:{persistSession:false}}),{data:ad,error:ae}=await uc.auth.getUser(ah.slice(7)),u=ad?.user;
   if(ae||!u)return json({error:"Invalid session"},401);const b=await req.json();
+  if(b.action==="register_push_token"){
+   if(typeof b.expoPushToken!=="string"||b.expoPushToken.length<20||b.expoPushToken.length>512||
+    !/^(Expo|Exponent)PushToken\[[^\]]+\]$/.test(b.expoPushToken)||
+    !["android","ios"].includes(b.platform))return json({error:"Invalid Expo push token or platform"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d||d.approval_status!=="approved")return json({error:"Approved driver required"},403);
+   const now=new Date().toISOString();
+   const {error}=await admin.from("driver_push_tokens").upsert({
+    driver_profile_id:d.id,expo_push_token:b.expoPushToken,platform:b.platform,
+    device_name:typeof b.deviceName==="string"?b.deviceName.slice(0,128):null,
+    is_active:true,last_seen_at:now,updated_at:now
+   },{onConflict:"expo_push_token"});
+   if(error)throw error;
+   return json({registered:true});
+  }
+  if(b.action==="unregister_push_token"){
+   if(typeof b.expoPushToken!=="string"||b.expoPushToken.length>512)return json({error:"Invalid Expo push token"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
+   const {error}=await admin.from("driver_push_tokens").update({is_active:false,updated_at:new Date().toISOString()})
+    .eq("driver_profile_id",d.id).eq("expo_push_token",b.expoPushToken);
+   if(error)throw error;
+   return json({unregistered:true});
+  }
   if(b.action==="apply_driver"){
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
    const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability,application_submitted_at").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
