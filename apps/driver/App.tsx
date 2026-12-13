@@ -472,12 +472,17 @@ export default function App() {
       const result = await dispatch("cancel_driver_ride", { rideId: ride.id, reason });
       setActiveRide(null);
       setRideContact(null);
-      await Promise.all([refreshDriver(), loadRideHistory()]);
-      setMessage("Course annulée. Votre compte a été placé hors ligne ; vous pouvez reprendre le service lorsque vous êtes prêt.");
-      if (!result.availabilityUpdated || !result.eventRecorded) {
-        Alert.alert("Course annulée", "L'annulation est enregistrée. Une partie de la synchronisation administrative sera réessayée par l'équipe YOUGO.");
-      } else {
+      try {
+        await Promise.all([refreshDriver(), loadRideHistory()]);
+      } catch {
+        setMessage("Course annulée côté serveur. L'actualisation du profil et de l'historique sera nécessaire au prochain retour réseau.");
+      }
+      if (result.availabilityUpdated && result.eventRecorded) {
+        setMessage("Course annulée et enregistrée. Votre compte est hors ligne ; vous pourrez reprendre le service lorsque vous serez prêt.");
         Alert.alert("Course annulée", "L'annulation a été enregistrée. Aucun frais ou pénalité automatique n'a été appliqué.");
+      } else {
+        setMessage("Course annulée. Une vérification de la disponibilité ou du journal de course reste nécessaire.");
+        Alert.alert("Course annulée", "L'annulation est bien enregistrée. L'équipe YOUGO devra vérifier la synchronisation administrative.");
       }
     } catch (e) {
       try {
