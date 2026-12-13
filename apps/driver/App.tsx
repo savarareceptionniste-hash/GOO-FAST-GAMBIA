@@ -21,6 +21,9 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [driver, setDriver] = useState<Driver | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [documents, setDocuments] = useState<DriverDocument[]>([]);
@@ -331,6 +334,37 @@ export default function App() {
       if (signUp && !result.data.session) setMessage("Compte créé. Confirmez votre email avant de vous connecter.");
     } catch (e) { Alert.alert("Authentification", e instanceof Error ? e.message : "Échec de connexion."); }
     finally { setBusy(false); }
+  }
+
+  async function changeDriverPassword() {
+    if (!session?.user.email) return;
+    if (currentPassword.length < 8 || newPassword.length < 8) {
+      Alert.alert("Mot de passe", "Saisissez le mot de passe actuel et un nouveau mot de passe d'au moins 8 caractères.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      Alert.alert("Confirmation", "Les deux nouveaux mots de passe ne correspondent pas.");
+      return;
+    }
+    if (newPassword === currentPassword) {
+      Alert.alert("Mot de passe", "Choisissez un nouveau mot de passe différent de l'actuel.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const reauth = await supabase.auth.signInWithPassword({ email: session.user.email, password: currentPassword });
+      if (reauth.error) throw new Error("Le mot de passe actuel est incorrect.");
+      const update = await supabase.auth.updateUser({ password: newPassword });
+      if (update.error) throw update.error;
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      Alert.alert("Sécurité", "Votre mot de passe a été modifié.");
+    } catch (e) {
+      Alert.alert("Sécurité", e instanceof Error ? e.message : "Modification du mot de passe impossible.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function registerVehicle() {
@@ -748,6 +782,15 @@ export default function App() {
                     </>}
 <View style={styles.tabBar}>{([{id:"home",label:"Accueil",symbol:"⌂"},{id:"courses",label:"Courses",symbol:"↗"},{id:"earnings",label:"Revenus",symbol:"GMD"},{id:"support",label:"Aide",symbol:"?"},{id:"profile",label:"Profil",symbol:"◎"}] as const).map(tab=><TouchableOpacity key={tab.id} onPress={()=>setActiveTab(tab.id)} style={[styles.tabItem,activeTab===tab.id&&styles.tabItemActive]}><Text style={[styles.tabSymbol,activeTab===tab.id&&styles.tabTextActive]}>{tab.symbol}</Text><Text style={[styles.tabLabel,activeTab===tab.id&&styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>)}</View>
                     {activeTab === "profile" && <>
+<View style={styles.panel}>
+            <Text style={styles.section}>Sécurité du compte</Text>
+            <Text style={styles.hint}>Modifiez votre mot de passe après vérification de votre mot de passe actuel.</Text>
+            <TextInput style={styles.input} placeholder="Mot de passe actuel" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry autoCapitalize="none" />
+            <TextInput style={styles.input} placeholder="Nouveau mot de passe (8 caractères minimum)" value={newPassword} onChangeText={setNewPassword} secureTextEntry autoCapitalize="none" />
+            <TextInput style={styles.input} placeholder="Confirmer le nouveau mot de passe" value={confirmNewPassword} onChangeText={setConfirmNewPassword} secureTextEntry autoCapitalize="none" />
+            <Action label="Modifier mon mot de passe" onPress={changeDriverPassword} disabled={busy || currentPassword.length < 8 || newPassword.length < 8 || !confirmNewPassword} />
+            <Text style={styles.hint}>Ne partagez jamais votre mot de passe. YOUGO ne vous le demandera pas par téléphone ou message.</Text>
+          </View>
 <View style={styles.panel}>
             <Text style={styles.section}>Compte chauffeur</Text>
             <Text style={styles.status}>Validation : {driver?.approval_status ?? "chargement"}</Text>
