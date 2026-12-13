@@ -86,6 +86,41 @@ Deno.serve(async req=>{
    const distanceMeters=6371000*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
    return json({location:{latitude:l.latitude,longitude:l.longitude,recordedAt:l.recorded_at,distanceMeters}});
   }
+  if(b.action==="get_driver_ride_contact"){
+   if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
+   const {data:r,error:re}=await admin.from("rides").select("id,status,passenger_user_id")
+    .eq("id",b.rideId).eq("assigned_driver_profile_id",d.id)
+    .in("status",["assigned","driver_arriving","arrived","in_progress"]).maybeSingle();
+   if(re)throw re;if(!r)return json({contact:null});
+   const {data:p,error:pe}=await admin.from("profiles").select("full_name,phone").eq("id",r.passenger_user_id).maybeSingle();
+   if(pe)throw pe;
+   return json({contact:{fullName:p?.full_name??null,phone:p?.phone??null}});
+  }
+  if(b.action==="cancel_driver_ride"){
+   if(typeof b.rideId!=="string"||typeof b.reason!=="string"||
+    !["passenger_unreachable","vehicle_issue","safety_concern","other"].includes(b.reason))
+    return json({error:"A valid rideId and cancellation reason are required"},400);
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
+   const {data:r,error:re}=await admin.from("rides").select("id,status")
+    .eq("id",b.rideId).eq("assigned_driver_profile_id",d.id).maybeSingle();
+   if(re)throw re;if(!r)return json({error:"Ride does not belong to this driver"},403);
+   if(!["assigned","driver_arriving","arrived"].includes(r.status))
+    return json({error:"This ride can no longer be cancelled by the driver"},409);
+   const now=new Date().toISOString();
+   const {data:updated,error:ue}=await admin.from("rides").update({
+    status:"cancelled_by_driver",cancelled_at:now,updated_at:now
+   }).eq("id",r.id).eq("assigned_driver_profile_id",d.id).eq("status",r.status).select("id").maybeSingle();
+   if(ue)throw ue;if(!updated)return json({error:"Ride status changed; refresh before trying again"},409);
+   const {error:availabilityError}=await admin.from("driver_profiles").update({availability:"offline",updated_at:now}).eq("id",d.id);
+   const {error:eventError}=await admin.from("ride_events").insert({
+    ride_id:r.id,actor_user_id:u.id,event_type:"cancelled_by_driver",
+    event_data:{source:"driver_app",reason:b.reason}
+   });
+   return json({cancelled:true,availabilityUpdated:!availabilityError,eventRecorded:!eventError});
+  }
   if(b.action==="get_driver_active_ride"){
    const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();if(de)throw de;if(!d)return json({ride:null});
    const {data:r,error:re}=await admin.from("rides").select("id,status,vehicle_category,pickup_lat,pickup_lng,destination_lat,destination_lng").eq("assigned_driver_profile_id",d.id).in("status",["assigned","driver_arriving","arrived","in_progress"]).order("updated_at",{ascending:false}).limit(1).maybeSingle();if(re)throw re;
