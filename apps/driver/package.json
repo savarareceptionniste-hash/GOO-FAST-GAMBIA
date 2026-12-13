@@ -20,7 +20,8 @@
     "react-native-url-polyfill": "2.0.0",
     "expo-document-picker": "~14.0.8",
     "expo-notifications": "~0.32.12",
-    "expo-secure-store": "~15.0.7"
+    "expo-secure-store": "~15.0.7",
+    "expo-constants": "~18.0.13"
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
