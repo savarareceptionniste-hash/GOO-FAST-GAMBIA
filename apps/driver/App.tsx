@@ -381,6 +381,7 @@ export default function App() {
     try {
       const { data, error } = await supabase.from("incident_reports").insert({
         reporter_user_id: session.user.id,
+        ride_id: activeRide?.id ?? null,
         category: supportCategory,
         description: supportDescription.trim(),
         status: "open"
