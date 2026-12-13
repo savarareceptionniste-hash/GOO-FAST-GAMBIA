@@ -113,6 +113,7 @@ export default function App() {
     try {
       const result = await dispatch("apply_driver");
       if (!(await isStillSignedIn())) return;
+      setDriver(result.driver as Driver);
       const [driverProfileResult, userProfileResult, documentResult, historyResult] = await Promise.all([
         supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
         supabase.from("profiles").select("full_name,phone,address").eq("id", requestedUserId).maybeSingle(),
@@ -124,7 +125,6 @@ export default function App() {
       if (documentResult.error) throw documentResult.error;
       if (historyResult.error) throw historyResult.error;
       if (!(await isStillSignedIn())) return;
-      setDriver(result.driver as Driver);
       setRideHistory((historyResult.data ?? []) as DriverRideHistory[]);
       setFullName(userProfileResult.data?.full_name ?? String(session?.user.user_metadata?.full_name ?? ""));
       setPhone(userProfileResult.data?.phone ?? String(session?.user.user_metadata?.phone ?? ""));
