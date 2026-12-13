@@ -145,10 +145,12 @@ export default function App() {
     setBusy(true);
     try {
       await dispatch("update_ride_status", { rideId: activeRide.id, status });
-      setActiveRide(current => current ? { ...current, status } : current);
       if (status === "completed") {
+        setActiveRide(null);
         setDriver(current => current ? { ...current, availability: "offline" } : current);
         await loadRideHistory();
+      } else {
+        setActiveRide(current => current ? { ...current, status } : current);
       }
       setMessage(({ driver_arriving: "Vous êtes en route vers le client.", arrived: "Vous êtes arrivé au point de prise en charge.", in_progress: "La course a commencé.", completed: "La course est terminée." })[status]);
     } catch (e) { Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible."); }
