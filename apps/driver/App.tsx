@@ -80,6 +80,24 @@ export default function App() {
   }, [session?.user.id, driver?.approval_status]);
 
   useEffect(() => {
+    const openOffersFromNotification = () => {
+      setActiveTab("courses");
+      setNewOfferNotice("");
+      void dispatch("get_offers").then(result => {
+        setOffers(((result.offers ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()));
+      }).catch(() => undefined);
+    };
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(() => openOffersFromNotification());
+    void Notifications.getLastNotificationResponseAsync().then(response => {
+      if (response) {
+        openOffersFromNotification();
+        void Notifications.clearLastNotificationResponseAsync();
+      }
+    }).catch(() => undefined);
+    return () => responseSubscription.remove();
+  }, []);
+
+  useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => { data.subscription.unsubscribe(); watch.current?.remove(); };
@@ -107,7 +125,13 @@ export default function App() {
 
   useEffect(() => {
     if (session) void refreshDriver();
-    else { setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]); setLicenceNumber(""); setServiceArea(""); setActiveTab("home"); }
+    else {
+      setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]);
+      setActiveRide(null); setSupportTickets([]); setSelectedSupportId(""); setSupportMessages([]);
+      setLicenceNumber(""); setServiceArea(""); setActiveTab("home");
+      setConnectionStatus("connected"); setNewOfferNotice("");
+      knownOfferIds.current.clear(); hasLoadedOffers.current = false;
+    }
   }, [session]);
 
   useEffect(() => {
@@ -116,6 +140,7 @@ export default function App() {
     }
     let active = true;
     const send = async (p: Location.LocationObject) => {
+      if (!active) return;
       try {
         await dispatch("update_location", { latitude: p.coords.latitude, longitude: p.coords.longitude, accuracyMeters: p.coords.accuracy ?? null });
       } catch (e) { if (active) setMessage(e instanceof Error ? e.message : "Mise à jour GPS impossible."); }
@@ -148,7 +173,9 @@ export default function App() {
       try {
         const [v, offerResult, activeResult] = await Promise.all([
           supabase.from("vehicles").select("id,category,approval_status").eq("driver_profile_id", driver.id).order("created_at", { ascending: false }),
-          dispatch("get_offers"),
+          driver.approval_status === "approved" && driver.availability === "online"
+            ? dispatch("get_offers")
+            : Promise.resolve({ offers: [] }),
           dispatch("get_driver_active_ride"),
         ]);
         if (v.error) throw v.error;
@@ -211,7 +238,7 @@ export default function App() {
       if (timer) clearTimeout(timer);
       subscription.remove();
     };
-  }, [session, driver?.id]);
+  }, [session, driver?.id, driver?.approval_status, driver?.availability]);
 
   async function updateRideStatus(status: "driver_arriving" | "arrived" | "in_progress" | "completed") {
     if (!activeRide) return;
@@ -434,19 +461,45 @@ export default function App() {
   }
 
   async function toggleAvailability() {
-    if (!driver) return;
+    if (!driver || driver.availability === "on_trip") return;
     const online = driver.availability !== "online";
     setBusy(true);
     try {
+      if (online) {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== "granted") throw new Error("Autorisez la localisation pour passer en ligne.");
+        if (!(await Location.hasServicesEnabledAsync())) throw new Error("Activez le GPS du téléphone avant de passer en ligne.");
+      }
       const result = await dispatch("set_availability", { online });
+      if (online) {
+        try {
+          const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+          const accuracy = position.coords.accuracy;
+          if (accuracy != null && accuracy > 100) throw new Error("La précision GPS est insuffisante. Attendez un meilleur signal.");
+          await dispatch("update_location", {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracyMeters: accuracy ?? null
+          });
+        } catch (gpsError) {
+          await dispatch("set_availability", { online: false }).catch(() => undefined);
+          throw new Error((gpsError instanceof Error ? gpsError.message : "Position GPS indisponible.") + " Vous avez été remis hors ligne.");
+        }
+      }
       setDriver({ ...driver, availability: result.availability });
-      setMessage(online ? "Vous êtes en ligne. Le GPS est actualisé lorsque l'application reste ouverte." : "Vous êtes hors ligne.");
+      setMessage(online ? "Vous êtes en ligne. Votre position GPS est disponible pour le Matching YOUGO." : "Vous êtes hors ligne.");
     } catch (e) { Alert.alert("Disponibilité", e instanceof Error ? e.message : "Changement impossible."); }
     finally { setBusy(false); }
   }
 
   async function respond(offerId: string, accept: boolean) {
+    if (driver?.approval_status !== "approved" || driver.availability !== "online") {
+      setOffers(items => items.filter(item => item.id !== offerId));
+      setMessage("Passez en ligne avec un GPS actif pour répondre à une offre.");
+      return;
+    }
     const selectedOffer = offers.find(item => item.id === offerId);
+    setNewOfferNotice("");
     if (!selectedOffer || new Date(selectedOffer.expires_at).getTime() <= Date.now()) {
       setOffers(items => items.filter(item => item.id !== offerId));
       setMessage("Cette offre a expiré. La liste des courses va être actualisée.");
