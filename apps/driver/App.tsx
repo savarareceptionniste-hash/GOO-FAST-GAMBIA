@@ -104,9 +104,15 @@ export default function App() {
   }, []);
 
   async function refreshDriver() {
+    const requestedUserId = session?.user.id;
+    if (!requestedUserId) return;
+    const isStillSignedIn = async () => {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.user.id === requestedUserId;
+    };
     try {
       const result = await dispatch("apply_driver");
-      setDriver(result.driver as Driver);
+      if (!(await isStillSignedIn())) return;
       const [profileResult, documentResult, historyResult] = await Promise.all([
         supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
         supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false }),
@@ -115,12 +121,16 @@ export default function App() {
       if (profileResult.error) throw profileResult.error;
       if (documentResult.error) throw documentResult.error;
       if (historyResult.error) throw historyResult.error;
+      if (!(await isStillSignedIn())) return;
+      setDriver(result.driver as Driver);
       setRideHistory((historyResult.data ?? []) as DriverRideHistory[]);
       setLicenceNumber(profileResult.data?.licence_number ?? "");
       setServiceArea(profileResult.data?.service_area ?? "");
       setDocuments((documentResult.data ?? []) as DriverDocument[]);
       setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Candidature en attente de validation par Yougo.");
-    } catch (e) { setMessage(e instanceof Error ? e.message : "Profil chauffeur indisponible."); }
+    } catch (e) {
+      if (await isStillSignedIn()) setMessage(e instanceof Error ? e.message : "Profil chauffeur indisponible.");
+    }
   }
 
   useEffect(() => {
