@@ -18,7 +18,42 @@ Deno.serve(async req=>{
   if(ae||!u)return json({error:"Invalid session"},401);const b=await req.json();
   if(b.action==="apply_driver"){
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
-   const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
+   const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability,application_submitted_at").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
+  }
+  if(b.action==="submit_driver_application"){
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status,licence_number,service_area").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;if(!d)return json({error:"Driver profile not found"},403);
+   if(d.approval_status==="approved"||d.approval_status==="suspended")return json({error:"This driver account cannot submit a new application"},409);
+   const {data:p,error:pe}=await admin.from("profiles").select("full_name,phone,address").eq("id",u.id).single();
+   if(pe)throw pe;
+   if(!p?.full_name?.trim()||!p?.phone?.trim()||!p?.address?.trim()||!d.licence_number?.trim()||!d.service_area?.trim())
+    return json({error:"Complete your name, phone, address, driving licence and service area before submitting"},409);
+   const {data:driverDocs,error:driverDocsError}=await admin.from("driver_documents")
+    .select("document_type").eq("driver_profile_id",d.id).eq("entity_type","driver_profile")
+    .in("document_type",["driver_licence","national_id"]).in("review_status",["pending","approved"]);
+   if(driverDocsError)throw driverDocsError;
+   const driverDocTypes=new Set((driverDocs??[]).map(x=>x.document_type));
+   if(!driverDocTypes.has("driver_licence")||!driverDocTypes.has("national_id"))
+    return json({error:"Upload your driving licence and national ID first"},409);
+   const {data:vehicles,error:vehiclesError}=await admin.from("vehicles").select("id")
+    .eq("driver_profile_id",d.id).order("created_at",{ascending:true}).limit(10);
+   if(vehiclesError)throw vehiclesError;
+   if(!vehicles?.length)return json({error:"Register at least one vehicle before submitting"},409);
+   let vehicleReady=false;
+   for(const vehicle of vehicles){
+    const {data:vehicleDocs,error:vehicleDocsError}=await admin.from("driver_documents")
+     .select("document_type").eq("driver_profile_id",d.id).eq("entity_type","vehicle").eq("entity_id",vehicle.id)
+     .in("document_type",["vehicle_registration","vehicle_insurance"]).in("review_status",["pending","approved"]);
+    if(vehicleDocsError)throw vehicleDocsError;
+    const types=new Set((vehicleDocs??[]).map(x=>x.document_type));
+    if(types.has("vehicle_registration")&&types.has("vehicle_insurance")){vehicleReady=true;break;}
+   }
+   if(!vehicleReady)return json({error:"Upload the registration document and insurance for at least one vehicle"},409);
+   const submittedAt=new Date().toISOString();
+   const {error:updateError}=await admin.from("driver_profiles").update({application_submitted_at:submittedAt,updated_at:submittedAt})
+    .eq("id",d.id).eq("user_id",u.id);
+   if(updateError)throw updateError;
+   return json({submitted:true,application_submitted_at:submittedAt});
   }
   if(b.action==="refresh_dispatch"){
    if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
