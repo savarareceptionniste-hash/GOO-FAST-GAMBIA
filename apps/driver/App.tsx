@@ -14,6 +14,7 @@ type DriverSupportTicket = { id: string; ride_id: string | null; category: strin
 type DriverSupportMessage = { id: string; author_role: "driver" | "staff"; message: string; created_at: string };
 type Offer = { id: string; ride_id: string; expires_at: string; ride: { vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number; fare_estimate_gmd: number | null; currency: string; requested_at: string; dispatch_round: number } };
 type DriverActiveRide = { id: string; status: string; vehicle_category: string; pickup_lat: number; pickup_lng: number; destination_lat: number; destination_lng: number };
+type DriverRideContact = { fullName: string | null; phone: string | null };
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -39,6 +40,7 @@ export default function App() {
   const [offers, setOffers] = useState<Offer[]>([]);
   const [clock, setClock] = useState(Date.now());
   const [activeRide, setActiveRide] = useState<DriverActiveRide | null>(null);
+  const [rideContact, setRideContact] = useState<DriverRideContact | null>(null);
   const [category, setCategory] = useState<"car" | "tuk_tuk">("car");
   const [registration, setRegistration] = useState("");
   const [make, setMake] = useState("");
@@ -51,6 +53,19 @@ export default function App() {
   const knownOfferIds = useRef<Set<string>>(new Set());
   const hasLoadedOffers = useRef(false);
   const watch = useRef<Location.LocationSubscription | null>(null);
+
+  useEffect(() => {
+    if (!session || !activeRide?.id) {
+      setRideContact(null);
+      return;
+    }
+    let active = true;
+    setRideContact(null);
+    dispatch("get_driver_ride_contact", { rideId: activeRide.id })
+      .then(result => { if (active) setRideContact(result.contact ?? null); })
+      .catch(() => { if (active) setRideContact(null); });
+    return () => { active = false; };
+  }, [session?.user.id, activeRide?.id]);
 
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -427,9 +442,57 @@ export default function App() {
   }
 
   async function openNavigation(latitude: number, longitude: number) {
-    const url = "https://www.google.com/maps/dir/?api=1&destination=" + latitude + "," + longitude + "&travelmode=driving";
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      Alert.alert("Navigation", "Les coordonnées de destination ne sont pas valides.");
+      return;
+    }
+    const destination = encodeURIComponent(latitude + "," + longitude);
+    const url = "https://www.google.com/maps/dir/?api=1&origin=Current+Location&destination=" + destination + "&travelmode=driving&dir_action=navigate";
     try { await Linking.openURL(url); }
-    catch { Alert.alert("Navigation", "Impossible d'ouvrir l'application de cartes sur cet appareil."); }
+    catch { Alert.alert("Navigation", "Impossible d'ouvrir Google Maps ou un navigateur sur cet appareil."); }
+  }
+
+  async function contactPassenger(mode: "call" | "sms") {
+    const number = rideContact?.phone?.replace(/[^+0-9]/g, "");
+    if (!number) {
+      Alert.alert("Contact passager", "Le numéro du passager n'est pas disponible dans son profil.");
+      return;
+    }
+    try { await Linking.openURL((mode === "call" ? "tel:" : "sms:") + number); }
+    catch { Alert.alert("Contact passager", "Impossible d'ouvrir l'application de téléphone ou de messages."); }
+  }
+
+  async function cancelActiveRide(reason: "passenger_unreachable" | "vehicle_issue" | "safety_concern" | "other") {
+    const ride = activeRide;
+    if (!ride || busy) return;
+    setBusy(true);
+    try {
+      const result = await dispatch("cancel_driver_ride", { rideId: ride.id, reason });
+      setActiveRide(null);
+      setRideContact(null);
+      await Promise.all([refreshDriver(), loadRideHistory()]);
+      setMessage("Course annulée. Votre compte a été placé hors ligne ; vous pouvez reprendre le service lorsque vous êtes prêt.");
+      if (!result.availabilityUpdated || !result.eventRecorded) {
+        Alert.alert("Course annulée", "L'annulation est enregistrée. Une partie de la synchronisation administrative sera réessayée par l'équipe YOUGO.");
+      } else {
+        Alert.alert("Course annulée", "L'annulation a été enregistrée. Aucun frais ou pénalité automatique n'a été appliqué.");
+      }
+    } catch (e) {
+      try {
+        const result = await dispatch("get_driver_active_ride");
+        setActiveRide(result.ride ?? null);
+      } catch { /* keep the last known ride visible while offline */ }
+      Alert.alert("Annulation impossible", e instanceof Error ? e.message : "L'état de la course doit être vérifié avant toute nouvelle tentative.");
+    } finally { setBusy(false); }
+  }
+
+  function openRideSafetySupport() {
+    if (!activeRide) return;
+    setSupportCategory("Sécurité");
+    setSupportDescription("Signalement de sécurité concernant la course " + activeRide.id.slice(0, 8).toUpperCase() + ". Décrivez ici ce qui s'est passé.");
+    setActiveTab("support");
+    setMessage("Décrivez le problème de sécurité et envoyez le signalement à YOUGO.");
   }
 
   async function saveDriverDetails() {
@@ -746,12 +809,30 @@ export default function App() {
               <View style={styles.routeConnector}/>
               <View style={styles.routeLine}><View style={styles.destinationDot}/><View style={{flex:1}}><Text style={styles.routeLabel}>DESTINATION</Text><Text style={styles.routeValue}>{activeRide.destination_lat.toFixed(5)}, {activeRide.destination_lng.toFixed(5)}</Text></View></View>
             </View>
+            <View style={styles.offer}>
+              <Text style={styles.offerTitle}>Contact du passager</Text>
+              <Text style={styles.hint}>{rideContact?.fullName || "Nom non renseigné"}{rideContact?.phone ? " · " + rideContact.phone : " · Chargement du numéro ou numéro indisponible"}</Text>
+              {rideContact?.phone ? <View style={styles.row}>
+                <Action label="Appeler" onPress={() => void contactPassenger("call")} secondary />
+                <Action label="SMS" onPress={() => void contactPassenger("sms")} secondary />
+              </View> : null}
+              <Text style={styles.hint}>Ces coordonnées ne sont accessibles que pendant cette course active.</Text>
+            </View>
             {activeRide.status === "assigned" || activeRide.status === "driver_arriving" ? <Action label="Naviguer vers le client" onPress={() => openNavigation(activeRide.pickup_lat, activeRide.pickup_lng)} secondary /> : null}
             {activeRide.status === "arrived" || activeRide.status === "in_progress" ? <Action label="Naviguer vers la destination" onPress={() => openNavigation(activeRide.destination_lat, activeRide.destination_lng)} secondary /> : null}
             {activeRide.status === "assigned" ? <Action label="Je suis en route" onPress={() => updateRideStatus("driver_arriving")} disabled={busy} /> : null}
             {activeRide.status === "driver_arriving" ? <Action label="Je suis arrivé au point de prise en charge" onPress={() => updateRideStatus("arrived")} disabled={busy} /> : null}
             {activeRide.status === "arrived" ? <Action label="Démarrer la course" onPress={() => Alert.alert("Démarrer la course ?", "Confirmez que le passager est bien à bord.", [{text:"Annuler",style:"cancel"},{text:"Démarrer",onPress:() => void updateRideStatus("in_progress")}])} disabled={busy} /> : null}
             {activeRide.status === "in_progress" ? <Action label="Terminer la course" onPress={() => Alert.alert("Terminer la course ?", "Confirmez que le trajet est terminé et que le passager est arrivé à destination.", [{text:"Continuer",style:"cancel"},{text:"Terminer",style:"destructive",onPress:() => void updateRideStatus("completed")}])} disabled={busy} /> : null}
+            {["assigned","driver_arriving","arrived"].includes(activeRide.status) ? <Action label="Annuler cette course" onPress={() => Alert.alert("Annuler cette course ?", "Choisissez le motif. L'annulation sera enregistrée et votre compte passera hors ligne.", [
+              {text:"Garder la course",style:"cancel"},
+              {text:"Passager injoignable",style:"destructive",onPress:() => void cancelActiveRide("passenger_unreachable")},
+              {text:"Problème de véhicule",onPress:() => void cancelActiveRide("vehicle_issue")},
+              {text:"Problème de sécurité",onPress:() => void cancelActiveRide("safety_concern")},
+              {text:"Autre motif",onPress:() => void cancelActiveRide("other")}
+            ])} disabled={busy} secondary /> : null}
+            <Action label="Signaler un problème de sécurité" onPress={openRideSafetySupport} disabled={busy} secondary />
+            <Text style={styles.hint}>En cas de danger immédiat, mettez-vous en sécurité et contactez les services d'urgence locaux.</Text>
           </View> : null}
                     </>}
           {activeTab === "courses" && <>
