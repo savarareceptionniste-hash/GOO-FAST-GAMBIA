@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, AppState, Linking, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, Vibration, View } from "react-native";
 import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import * as Location from "expo-location";
 import * as DocumentPicker from "expo-document-picker";
 import type { Session } from "@supabase/supabase-js";
@@ -52,6 +53,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<"home" | "courses" | "earnings" | "support" | "profile">("home");
   const [message, setMessage] = useState("Connectez-vous ou créez votre compte chauffeur.");
   const [connectionStatus, setConnectionStatus] = useState<"connected" | "reconnecting">("connected");
+  const [registeredPushToken, setRegisteredPushToken] = useState("");
   const [newOfferNotice, setNewOfferNotice] = useState("");
   const knownOfferIds = useRef<Set<string>>(new Set());
   const hasLoadedOffers = useRef(false);
@@ -92,9 +94,28 @@ export default function App() {
         });
         const current = await Notifications.getPermissionsAsync();
         const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
-        if (active && !permission.granted) setMessage("Autorisez les notifications pour préparer les alertes de courses.");
-      } catch {
-        if (active) setMessage("Les alertes système ne sont pas disponibles sur cet appareil.");
+        if (!active) return;
+        if (!permission.granted) {
+          setMessage("Autorisez les notifications pour recevoir les alertes de courses.");
+          return;
+        }
+        const projectId = (Constants as any).easConfig?.projectId
+          ?? Constants.expoConfig?.extra?.eas?.projectId;
+        if (!projectId) {
+          setRegisteredPushToken("");
+          setMessage("Notifications locales actives. Les notifications à distance attendent l'association du projet EAS YOUGO Driver.");
+          return;
+        }
+        const token = await Notifications.getExpoPushTokenAsync({ projectId });
+        if (!active) return;
+        await dispatch("register_push_token", {
+          expoPushToken: token.data,
+          platform: Platform.OS === "ios" ? "ios" : "android",
+          deviceName: Constants.deviceName ?? null
+        });
+        if (active) setRegisteredPushToken(token.data);
+      } catch (e) {
+        if (active) setMessage(e instanceof Error ? e.message : "Enregistrement des notifications à distance impossible.");
       }
     })();
     return () => { active = false; };
@@ -163,7 +184,7 @@ export default function App() {
       setActiveRide(null); setSupportTickets([]); setSelectedSupportId(""); setSupportMessages([]);
       setFullName(""); setPhone(""); setAddress("");
       setLicenceNumber(""); setServiceArea(""); setActiveTab("home");
-      setConnectionStatus("connected"); setNewOfferNotice("");
+      setConnectionStatus("connected"); setNewOfferNotice(""); setRegisteredPushToken("");
       knownOfferIds.current.clear(); hasLoadedOffers.current = false;
     }
   }, [session]);
@@ -334,6 +355,14 @@ export default function App() {
       if (signUp && !result.data.session) setMessage("Compte créé. Confirmez votre email avant de vous connecter.");
     } catch (e) { Alert.alert("Authentification", e instanceof Error ? e.message : "Échec de connexion."); }
     finally { setBusy(false); }
+  }
+
+  async function signOutDriver() {
+    if (registeredPushToken) {
+      await dispatch("unregister_push_token", { expoPushToken: registeredPushToken }).catch(() => undefined);
+    }
+    setRegisteredPushToken("");
+    await supabase.auth.signOut();
   }
 
   async function changeDriverPassword() {
@@ -994,10 +1023,10 @@ export default function App() {
           </View>
                     </>}
           {activeTab === "earnings" && <View style={styles.panel}><Text style={styles.section}>Mes revenus</Text><View style={styles.earningsPlaceholder}><Text style={styles.earningsIcon}>GMD</Text><Text style={styles.earningsTitle}>Votre portefeuille arrive bientôt</Text><Text style={styles.hint}>Les tarifs, commissions YOUGO et moyens de paiement doivent être configurés avant d'afficher des gains ou un solde réel.</Text></View><Text style={styles.hint}>Les estimations de course ne sont pas des revenus confirmés ni des paiements effectués.</Text></View>}
-<Action label="Se déconnecter" onPress={() => supabase.auth.signOut()} secondary />
+<Action label="Se déconnecter" onPress={() => signOutDriver()} secondary />
         </>}
         {busy ? <ActivityIndicator style={{ margin: 16 }} color="#F5A623" /> : null}
-        <Text style={styles.footer}>GPS actif au premier plan uniquement. Notifications push et suivi en arrière-plan non configurés.</Text>
+        <Text style={styles.footer}>GPS actif au premier plan uniquement. Les alertes distantes nécessitent un projet EAS Driver associé et une version native configurée.</Text>
         <Text style={styles.footer}>{message}</Text>
       </ScrollView>
     </SafeAreaView>
