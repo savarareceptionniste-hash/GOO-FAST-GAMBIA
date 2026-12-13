@@ -575,10 +575,22 @@ export default function App() {
       const result = await dispatch(accept ? "accept_offer" : "decline_offer", { offerId });
       setOffers(items => items.filter(item => item.id !== offerId));
       if (accept) {
-        if (selectedOffer) setActiveRide({ id: String(result.rideId), status: "assigned", vehicle_category: selectedOffer.ride.vehicle_category, pickup_lat: selectedOffer.ride.pickup_lat, pickup_lng: selectedOffer.ride.pickup_lng, destination_lat: selectedOffer.ride.destination_lat, destination_lng: selectedOffer.ride.destination_lng });
-        setDriver(current => current ? { ...current, availability: "on_trip" } : current);
-        setMessage("Course acceptée. Référence : " + String(result.rideId));
-      } else setMessage("Offre refusée. La recherche du prochain chauffeur reprend.");
+        // Confirm the assignment and availability from the server before updating
+        // the driver's local screen.
+        const [activeResult] = await Promise.all([
+          dispatch("get_driver_active_ride"),
+          refreshDriver()
+        ]);
+        if (!activeResult.ride || activeResult.ride.id !== String(result.rideId)) {
+          setActiveRide(null);
+          setMessage("Acceptation enregistrée, mais la course n'a pas encore été synchronisée. Actualisation en cours.");
+        } else {
+          setActiveRide(activeResult.ride as DriverActiveRide);
+          setMessage("Course acceptée et confirmée. Référence : " + String(result.rideId));
+        }
+      } else {
+        setMessage("Offre refusée. La recherche du prochain chauffeur reprend.");
+      }
     } catch (e) {
       const detail = e instanceof Error ? e.message : "Réponse impossible.";
       const normalized = detail.toLowerCase();
