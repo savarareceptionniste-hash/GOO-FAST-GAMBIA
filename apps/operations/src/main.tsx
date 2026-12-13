@@ -51,7 +51,7 @@ type DashboardData = {
   counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
 
-type Tab = "clients" | "drivers" | "vehicles" | "support" | "audit" | "rides" | "zones";
+type Tab = "overview" | "clients" | "drivers" | "vehicles" | "support" | "audit" | "rides" | "zones";
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -64,7 +64,7 @@ function App() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [loadingData, setLoadingData] = useState(false);
-  const [tab, setTab] = useState<Tab>("drivers");
+  const [tab, setTab] = useState<Tab>("overview");
   const [actionId, setActionId] = useState("");
   const [selectedClientId, setSelectedClientId] = useState("");
   const [clientDetail, setClientDetail] = useState<ClientDetail | null>(null);
@@ -369,6 +369,7 @@ function App() {
         <Stat label="Courses" value={data.counts.rides} /><Stat label="Incidents" value={data.counts.incidents} /><Stat label="Zones" value={data.counts.zones} />
       </section>
       <nav className="tabs" aria-label="Gestion administrative">
+        <button className={tab === "overview" ? "tab active" : "tab"} onClick={() => setTab("overview")}>Vue générale</button>
         <button className={tab === "clients" ? "tab active" : "tab"} onClick={() => setTab("clients")}>Clients ({data.clients.length})</button>
         <button className={tab === "rides" ? "tab active" : "tab"} onClick={() => setTab("rides")}>Courses ({data.counts.rides})</button>
         <button className={tab === "drivers" ? "tab active" : "tab"} onClick={() => setTab("drivers")}>Chauffeurs ({data.drivers.length})</button>
@@ -377,6 +378,7 @@ function App() {
         <button className={tab === "audit" ? "tab active" : "tab"} onClick={() => setTab("audit")}>Journal d'audit ({data.audit.length})</button>
         <button className={tab === "zones" ? "tab active" : "tab"} onClick={() => setTab("zones")}>Zones ({data.counts.zones})</button>
       </nav>
+      {tab === "overview" && <OperationsOverview data={data} onNavigate={setTab} />}
       {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Consultez les informations autorisées, les courses et les signalements de chaque client.</p></div></div>
         {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>État du compte</th><th>Identifiant du compte</th><th>Dossier</th><th>Action</th></tr></thead><tbody>
           {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td><Status value={client.account_status} /></td><td className="mono">{client.id}</td><td><button className="small secondary" onClick={() => setSelectedClientId(selectedClientId === client.id ? "" : client.id)}>{selectedClientId === client.id ? "Fermer" : "Voir le dossier"}</button></td><td><button className={client.account_status === "suspended" ? "small" : "small danger"} disabled={!!clientAccountActionId} onClick={() => void changeClientAccountStatus(client.id, client.account_status === "suspended" ? "reactivate" : "suspend", client.full_name || client.id.slice(0, 8))}>{clientAccountActionId === client.id ? "Enregistrement…" : client.account_status === "suspended" ? "Réactiver" : "Suspendre"}</button></td></tr>)}
@@ -490,6 +492,54 @@ function App() {
   </main>;
 }
 
+
+function OperationsOverview({ data, onNavigate }: { data: DashboardData; onNavigate: (tab: Tab) => void }) {
+  const onlineDrivers = data.drivers.filter(driver => driver.approval_status === "approved" && driver.availability === "online").length;
+  const pendingDrivers = data.drivers.filter(driver => driver.approval_status === "pending").length;
+  const pendingVehicles = data.vehicles.filter(vehicle => vehicle.approval_status === "pending").length;
+  const activeRides = data.rides.filter(ride => !["completed", "cancelled", "rejected"].includes(ride.status)).length;
+  const openIncidents = data.incidents.filter(row => ["open", "investigating"].includes(String(row.status))).length;
+  const recentRides = data.rides.slice(0, 5);
+  return <section className="operations-home">
+    <div className="welcome-panel">
+      <div><p className="eyebrow">PILOTAGE CENTRAL · CLIENT + DRIVER</p><h2>Bienvenue dans YOUGO Operations</h2><p>Supervisez les demandes, les chauffeurs, les véhicules et l’assistance depuis un seul espace.</p></div>
+      <div className="system-pill"><span className="system-dot" /> Connexion aux données Supabase</div>
+    </div>
+    <div className="overview-kpis">
+      <button className="overview-kpi" onClick={() => onNavigate("rides")}><span>Courses à suivre</span><strong>{activeRides}</strong><small>Sur les 100 dernières courses chargées</small></button>
+      <button className="overview-kpi" onClick={() => onNavigate("drivers")}><span>Chauffeurs approuvés en ligne</span><strong>{onlineDrivers}</strong><small>Sur les chauffeurs affichés</small></button>
+      <button className="overview-kpi" onClick={() => onNavigate("drivers")}><span>Dossiers chauffeurs en attente</span><strong>{pendingDrivers}</strong><small>À examiner</small></button>
+      <button className="overview-kpi" onClick={() => onNavigate("vehicles")}><span>Véhicules en attente</span><strong>{pendingVehicles}</strong><small>À examiner</small></button>
+    </div>
+    <div className="overview-grid">
+      <section className="panel overview-map">
+        <div className="panel-heading"><div><h2>Carte opérationnelle</h2><p>Suivi géographique de la flotte et des prises en charge.</p></div><span className="status pending">À connecter</span></div>
+        <div className="map-placeholder"><div className="map-rings"><span>GPS</span></div><strong>Carte en temps réel non activée</strong><p>Aucune position fictive n’est affichée. La carte sera branchée aux positions GPS réelles après configuration du service cartographique.</p></div>
+      </section>
+      <section className="panel overview-queue">
+        <div className="panel-heading"><div><h2>Dernières courses</h2><p>Activité réellement enregistrée.</p></div><button className="secondary small" onClick={() => onNavigate("rides")}>Tout voir</button></div>
+        {recentRides.length === 0 ? <p>Aucune course enregistrée pour le moment.</p> : <div className="overview-list">{recentRides.map(ride => <article key={ride.id}><div><strong>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</strong><small>{formatDate(ride.requested_at)}</small></div><Status value={ride.status} /></article>)}</div>}
+      </section>
+      <section className="panel overview-shortcuts">
+        <div className="panel-heading"><div><h2>Accès rapide</h2><p>Les espaces de gestion du centre opérationnel.</p></div></div>
+        <div className="shortcut-grid">
+          <button onClick={() => onNavigate("clients")}><strong>Clients</strong><small>Comptes et historique</small></button>
+          <button onClick={() => onNavigate("drivers")}><strong>Chauffeurs</strong><small>Profils et approbations</small></button>
+          <button onClick={() => onNavigate("vehicles")}><strong>Véhicules</strong><small>Contrôle des véhicules</small></button>
+          <button onClick={() => onNavigate("support")}><strong>Assistance</strong><small>{openIncidents} signalement(s) ouvert(s) parmi les récents</small></button>
+          <button onClick={() => onNavigate("zones")}><strong>Zones de service</strong><small>Activation des zones</small></button>
+          <button onClick={() => onNavigate("audit")}><strong>Journal d’audit</strong><small>Traçabilité administrative</small></button>
+        </div>
+      </section>
+      <section className="panel overview-roadmap">
+        <div className="panel-heading"><div><h2>Modules à intégrer progressivement</h2><p>Les fonctions non configurées restent clairement identifiées.</p></div></div>
+        <ul><li><span className="roadmap-live">En place</span> Gestion Client, Driver, véhicules, courses, zones et assistance.</li><li><span className="roadmap-next">Prochaine étape</span> Matching GPS, rayon de recherche et verrouillage de la première acceptation.</li><li><span className="roadmap-next">À préparer</span> Carte live, notifications temps réel et supervision des courses.</li><li><span className="roadmap-later">Plus tard</span> Tarification, paiements et commissions après validation des règles commerciales.</li></ul>
+      </section>
+    </div>
+    <p className="footnote">Les indicateurs sont calculés à partir des enregistrements chargés. Ils ne représentent pas encore un flux temps réel ni un inventaire complet de toute la flotte.</p>
+  </section>;
+}
+
 function Brand() { return <header><div className="brand">YOUGO</div><div className="tagline">Goo Fast Gambia</div></header>; }
 function Stat({ label, value }: { label: string; value: number }) { return <article className="stat"><span>{label}</span><strong>{value.toLocaleString("fr-FR")}</strong></article>; }
 function Status({ value }: { value: string }) {
@@ -514,7 +564,9 @@ function DataPanel({ title, rows, fields }: { title: string; rows: SimpleRow[]; 
 type SupportTicket = { id: string; ride_id: string | null; reporter_user_id: string; category: string; description: string; status: string; created_at: string; profiles?: { account_role: string } | { account_role: string }[] | null; };
 type SupportMessage = { id: string; incident_report_id: string; author_user_id: string; author_role: "customer" | "driver" | "staff"; message: string; created_at: string; };
 function supportReporterRole(ticket: SupportTicket): string | undefined {
-  return Array.isArray(ticket.profiles) ? ticket.profiles[0]?.account_role : supportReporterRole(ticket);
+  return Array.isArray(ticket.profiles)
+    ? ticket.profiles[0]?.account_role
+    : ticket.profiles?.account_role;
 }
 
 function SupportInbox({ client, session, onNotice, onError }: {
