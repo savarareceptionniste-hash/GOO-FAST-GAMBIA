@@ -6,7 +6,7 @@ import * as DocumentPicker from "expo-document-picker";
 import type { Session } from "@supabase/supabase-js";
 import { dispatch, supabase } from "./src/lib/supabase";
 
-type Driver = { id: string; approval_status: string; availability: string };
+type Driver = { id: string; approval_status: string; availability: string; application_submitted_at?: string | null };
 type Vehicle = { id: string; category: string; approval_status: string };
 type DriverDocument = { id: string; document_type: string; entity_type: string; review_status: string; created_at: string; reviewed_at: string | null };
 type DriverRideHistory = { id: string; status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null; requested_at: string; completed_at: string | null };
@@ -31,6 +31,9 @@ export default function App() {
   const [supportDescription, setSupportDescription] = useState("");
   const [supportReply, setSupportReply] = useState("");
   const [supportLoading, setSupportLoading] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
   const [licenceNumber, setLicenceNumber] = useState("");
   const [serviceArea, setServiceArea] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -110,19 +113,24 @@ export default function App() {
     try {
       const result = await dispatch("apply_driver");
       if (!(await isStillSignedIn())) return;
-      const [profileResult, documentResult, historyResult] = await Promise.all([
+      const [driverProfileResult, userProfileResult, documentResult, historyResult] = await Promise.all([
         supabase.from("driver_profiles").select("licence_number,service_area").eq("id", result.driver.id).maybeSingle(),
+        supabase.from("profiles").select("full_name,phone,address").eq("id", requestedUserId).maybeSingle(),
         supabase.from("driver_documents").select("id,document_type,entity_type,review_status,created_at,reviewed_at").eq("driver_profile_id", result.driver.id).order("created_at", { ascending: false }),
         supabase.from("rides").select("id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,completed_at").eq("assigned_driver_profile_id", result.driver.id).order("requested_at", { ascending: false }).limit(30)
       ]);
-      if (profileResult.error) throw profileResult.error;
+      if (driverProfileResult.error) throw driverProfileResult.error;
+      if (userProfileResult.error) throw userProfileResult.error;
       if (documentResult.error) throw documentResult.error;
       if (historyResult.error) throw historyResult.error;
       if (!(await isStillSignedIn())) return;
       setDriver(result.driver as Driver);
       setRideHistory((historyResult.data ?? []) as DriverRideHistory[]);
-      setLicenceNumber(profileResult.data?.licence_number ?? "");
-      setServiceArea(profileResult.data?.service_area ?? "");
+      setFullName(userProfileResult.data?.full_name ?? "");
+      setPhone(userProfileResult.data?.phone ?? "");
+      setAddress(userProfileResult.data?.address ?? "");
+      setLicenceNumber(driverProfileResult.data?.licence_number ?? "");
+      setServiceArea(driverProfileResult.data?.service_area ?? "");
       setDocuments((documentResult.data ?? []) as DriverDocument[]);
       setMessage(result.driver.approval_status === "approved" ? "Profil chauffeur approuvé." : "Candidature en attente de validation par Yougo.");
     } catch (e) {
@@ -135,6 +143,7 @@ export default function App() {
     else {
       setDriver(null); setVehicles([]); setOffers([]); setDocuments([]); setRideHistory([]);
       setActiveRide(null); setSupportTickets([]); setSelectedSupportId(""); setSupportMessages([]);
+      setFullName(""); setPhone(""); setAddress("");
       setLicenceNumber(""); setServiceArea(""); setActiveTab("home");
       setConnectionStatus("connected"); setNewOfferNotice("");
       knownOfferIds.current.clear(); hasLoadedOffers.current = false;
@@ -268,7 +277,15 @@ export default function App() {
     if (!email.trim() || password.length < 8) { Alert.alert("Informations manquantes", "Saisissez un email et un mot de passe d'au moins 8 caractères."); return; }
     setBusy(true);
     try {
-      const result = signUp ? await supabase.auth.signUp({ email: email.trim(), password }) : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (signUp && !fullName.trim()) throw new Error("Saisissez votre nom complet.");
+      if (signUp && phone.trim().length < 7) throw new Error("Saisissez un numéro de téléphone valide.");
+      const result = signUp
+        ? await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { data: { full_name: fullName.trim(), phone: phone.trim(), phone_verified: false } }
+          })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) throw result.error;
       if (signUp && !result.data.session) setMessage("Compte créé. Confirmez votre email avant de vous connecter.");
     } catch (e) { Alert.alert("Authentification", e instanceof Error ? e.message : "Échec de connexion."); }
@@ -391,21 +408,43 @@ export default function App() {
 
   async function saveDriverDetails() {
     if (!driver || !session) return;
-    if (!licenceNumber.trim() || !serviceArea.trim()) {
-      Alert.alert("Profil chauffeur", "Renseignez le numéro de permis et votre zone de service.");
+    if (fullName.trim().length < 2 || phone.trim().length < 7 || address.trim().length < 5 ||
+        licenceNumber.trim().length < 3 || serviceArea.trim().length < 2) {
+      Alert.alert("Dossier chauffeur", "Renseignez votre nom complet, téléphone, adresse, numéro de permis et zone de service.");
       return;
     }
     setBusy(true);
     try {
-      const { error } = await supabase.from("driver_profiles").update({
+      const { error: profileError } = await supabase.from("profiles").update({
+        full_name: fullName.trim(),
+        phone: phone.trim(),
+        address: address.trim()
+      }).eq("id", session.user.id);
+      if (profileError) throw profileError;
+      const { error: driverError } = await supabase.from("driver_profiles").update({
         licence_number: licenceNumber.trim(),
         service_area: serviceArea.trim()
       }).eq("id", driver.id).eq("user_id", session.user.id);
-      if (error) throw error;
-      setMessage("Vos informations de permis et de zone ont été enregistrées. La validation reste gérée par YOUGO.");
-      Alert.alert("Profil enregistré", "Vos informations ont été mises à jour. Cela ne modifie pas votre statut de validation.");
+      if (driverError) throw driverError;
+      setMessage("Votre dossier personnel et chauffeur a été enregistré. Vous pouvez maintenant transmettre les documents requis.");
+      Alert.alert("Dossier enregistré", "Vos informations ont été mises à jour. Le statut de validation reste réservé à l'équipe YOUGO.");
     } catch (e) {
-      Alert.alert("Profil chauffeur", e instanceof Error ? e.message : "Enregistrement impossible.");
+      Alert.alert("Dossier chauffeur", e instanceof Error ? e.message : "Enregistrement impossible.");
+    } finally { setBusy(false); }
+  }
+
+  async function submitDriverApplication() {
+    if (!driver || !session) return;
+    setBusy(true);
+    try {
+      const result = await dispatch("submit_driver_application");
+      if (result.application_submitted_at) {
+        setDriver(current => current ? { ...current, application_submitted_at: result.application_submitted_at } : current);
+      }
+      setMessage("Votre candidature a été transmise à YOUGO Operations. L'équipe doit encore vérifier vos documents.");
+      Alert.alert("Candidature envoyée", "Votre dossier est transmis. Vous recevrez l'approbation après vérification des documents et du véhicule.");
+    } catch (e) {
+      Alert.alert("Candidature chauffeur", e instanceof Error ? e.message : "Impossible de soumettre le dossier. Vérifiez les informations et les documents.");
     } finally { setBusy(false); }
   }
 
@@ -546,6 +585,8 @@ export default function App() {
         <Text style={styles.heading}>Espace chauffeur</Text>
         {!session ? <View style={styles.panel}>
           <Text style={styles.section}>Connexion chauffeur</Text>
+          <TextInput style={styles.input} placeholder="Nom complet (requis à l'inscription)" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
+          <TextInput style={styles.input} placeholder="Téléphone avec indicatif pays" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
           <TextInput style={styles.input} placeholder="Adresse email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
           <TextInput style={styles.input} placeholder="Mot de passe (8 caractères minimum)" value={password} onChangeText={setPassword} secureTextEntry />
           <Action label="Se connecter" onPress={() => authenticate(false)} disabled={busy} />
@@ -573,10 +614,15 @@ export default function App() {
           </View>
           <View style={styles.panel}>
             <Text style={styles.section}>Mon profil conducteur</Text>
+            <TextInput style={styles.input} placeholder="Nom complet" value={fullName} onChangeText={setFullName} autoCapitalize="words" />
+            <TextInput style={styles.input} placeholder="Téléphone avec indicatif pays" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+            <TextInput style={styles.input} placeholder="Adresse de résidence" value={address} onChangeText={setAddress} />
             <TextInput style={styles.input} placeholder="Numéro du permis de conduire" value={licenceNumber} onChangeText={setLicenceNumber} autoCapitalize="characters" />
             <TextInput style={styles.input} placeholder="Zone de service (ville / quartier)" value={serviceArea} onChangeText={setServiceArea} />
-            <Action label="Enregistrer mon profil" onPress={saveDriverDetails} disabled={busy} />
-            <Text style={styles.hint}>Ces informations peuvent être modifiées par vous. Le statut de validation reste réservé à l'équipe YOUGO.</Text>
+            <Action label="Enregistrer mon dossier" onPress={saveDriverDetails} disabled={busy} />
+            <Text style={styles.hint}>La candidature doit être soumise et les documents vérifiés par YOUGO avant l'activation du compte.</Text>
+            {driver?.application_submitted_at ? <Text style={styles.hint}>Candidature transmise le {new Date(driver.application_submitted_at).toLocaleString()} · en attente de vérification.</Text> : <Text style={styles.hint}>Candidature non encore transmise.</Text>}
+            <Action label={driver?.application_submitted_at ? "Mettre à jour ma candidature" : "Soumettre ma candidature à YOUGO"} onPress={submitDriverApplication} disabled={busy || fullName.trim().length < 2 || phone.trim().length < 7 || address.trim().length < 5 || licenceNumber.trim().length < 3 || serviceArea.trim().length < 2} />
           </View>
           <View style={styles.panel}>
             <Text style={styles.section}>Enregistrer un véhicule</Text>
