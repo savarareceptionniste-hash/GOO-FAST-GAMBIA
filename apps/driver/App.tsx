@@ -827,9 +827,7 @@ export default function App() {
             {["assigned","driver_arriving","arrived"].includes(activeRide.status) ? <Action label="Annuler cette course" onPress={() => Alert.alert("Annuler cette course ?", "Choisissez le motif. L'annulation sera enregistrée et votre compte passera hors ligne.", [
               {text:"Garder la course",style:"cancel"},
               {text:"Passager injoignable",style:"destructive",onPress:() => void cancelActiveRide("passenger_unreachable")},
-              {text:"Problème de véhicule",onPress:() => void cancelActiveRide("vehicle_issue")},
-              {text:"Problème de sécurité",onPress:() => void cancelActiveRide("safety_concern")},
-              {text:"Autre motif",onPress:() => void cancelActiveRide("other")}
+              {text:"Problème de véhicule",onPress:() => void cancelActiveRide("vehicle_issue")}
             ])} disabled={busy} secondary /> : null}
             <Action label="Signaler un problème de sécurité" onPress={openRideSafetySupport} disabled={busy} secondary />
             <Text style={styles.hint}>En cas de danger immédiat, mettez-vous en sécurité et contactez les services d'urgence locaux.</Text>
