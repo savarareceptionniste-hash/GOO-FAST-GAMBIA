@@ -474,6 +474,21 @@ export default function App() {
     } finally { setBusy(false); }
   }
 
+  async function refreshDriverDocuments() {
+    if (!driver) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.from("driver_documents")
+        .select("id,document_type,entity_type,entity_id,review_status,created_at,reviewed_at")
+        .eq("driver_profile_id", driver.id).order("created_at", { ascending: false });
+      if (error) throw error;
+      setDocuments((data ?? []) as DriverDocument[]);
+      setMessage("Les statuts de vos documents ont été actualisés.");
+    } catch (e) {
+      Alert.alert("Documents chauffeur", e instanceof Error ? e.message : "Impossible d'actualiser les statuts.");
+    } finally { setBusy(false); }
+  }
+
   async function uploadDriverDocument(documentType: "driver_licence" | "national_id" | "vehicle_registration" | "vehicle_insurance", vehicleId?: string) {
     if (!driver || !session) return;
     const isVehicleDocument = documentType === "vehicle_registration" || documentType === "vehicle_insurance";
@@ -697,7 +712,7 @@ export default function App() {
             {vehicles.map(v => <Text key={v.id} style={styles.hint}>{v.category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"} — validation : {v.approval_status}</Text>)}
           </View>
           <View style={styles.panel}>
-            <Text style={styles.section}>Mes documents de vérification</Text>
+            <View style={styles.row}><Text style={[styles.section,{flex:1}]}>Mes documents de vérification</Text><Action label="Actualiser" onPress={refreshDriverDocuments} disabled={busy} secondary /></View>
             <Text style={styles.hint}>Formats acceptés : PDF, JPG ou PNG. Taille maximale : 10 Mo par fichier.</Text>
             <Action label="Envoyer mon permis de conduire" onPress={() => uploadDriverDocument("driver_licence")} disabled={busy} />
             <Action label="Envoyer ma pièce d'identité" onPress={() => uploadDriverDocument("national_id")} disabled={busy} secondary />
