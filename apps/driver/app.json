@@ -5,9 +5,28 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "splash": { "backgroundColor": "#FFFFFF" },
-    "plugins": [["expo-location", { "locationWhenInUsePermission": "Yougo utilise votre position pour vous proposer des courses à proximité." }]],
-    "ios": { "supportsTablet": true },
-    "android": { "package": "gm.yougo.driver", "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"] }
+    "splash": {
+      "backgroundColor": "#FFFFFF"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Yougo utilise votre position pour vous proposer des courses à proximité."
+        }
+      ],
+      "expo-notifications"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "gm.yougo.driver",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ]
+    }
   }
 }
