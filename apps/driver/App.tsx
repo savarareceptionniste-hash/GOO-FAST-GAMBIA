@@ -83,9 +83,6 @@ export default function App() {
     const openOffersFromNotification = () => {
       setActiveTab("courses");
       setNewOfferNotice("");
-      void dispatch("get_offers").then(result => {
-        setOffers(((result.offers ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()));
-      }).catch(() => undefined);
     };
     const responseSubscription = Notifications.addNotificationResponseReceivedListener(() => openOffersFromNotification());
     void Notifications.getLastNotificationResponseAsync().then(response => {
