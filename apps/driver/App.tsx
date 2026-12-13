@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Linking, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Linking, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, Vibration, View } from "react-native";
+import * as Notifications from "expo-notifications";
 import * as Location from "expo-location";
 import * as DocumentPicker from "expo-document-picker";
 import type { Session } from "@supabase/supabase-js";
@@ -42,12 +43,41 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<"home" | "courses" | "earnings" | "support" | "profile">("home");
   const [message, setMessage] = useState("Connectez-vous ou créez votre compte chauffeur.");
+  const [connectionStatus, setConnectionStatus] = useState<"connected" | "reconnecting">("connected");
+  const [newOfferNotice, setNewOfferNotice] = useState("");
+  const knownOfferIds = useRef<Set<string>>(new Set());
+  const hasLoadedOffers = useRef(false);
   const watch = useRef<Location.LocationSubscription | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false })
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!session || driver?.approval_status !== "approved") return;
+    let active = true;
+    (async () => {
+      try {
+        await Notifications.setNotificationChannelAsync("driver-offers", {
+          name: "Nouvelles courses YOUGO", importance: Notifications.AndroidImportance.MAX,
+          vibrationPattern: [0, 300, 150, 300], sound: "default"
+        });
+        const current = await Notifications.getPermissionsAsync();
+        const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+        if (active && !permission.granted) setMessage("Autorisez les notifications pour préparer les alertes de courses.");
+      } catch {
+        if (active) setMessage("Les alertes système ne sont pas disponibles sur cet appareil.");
+      }
+    })();
+    return () => { active = false; };
+  }, [session?.user.id, driver?.approval_status]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
@@ -109,8 +139,11 @@ export default function App() {
     if (!session || !driver) return;
     let active = true;
     let loading = false;
+    let retryDelay = 4000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      if (loading) return;
+      if (loading || !active) return;
+      if (timer) clearTimeout(timer);
       loading = true;
       try {
         const [v, offerResult, activeResult] = await Promise.all([
@@ -119,25 +152,63 @@ export default function App() {
           dispatch("get_driver_active_ride"),
         ]);
         if (v.error) throw v.error;
-        if (active) {
-          const pending = (offerResult.offers ?? []) as Offer[];
-          const now = Date.now();
-          for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
-            void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
-          }
-          setVehicles((v.data ?? []) as Vehicle[]);
-          setOffers(pending.filter(item => new Date(item.expires_at).getTime() > now));
-          setActiveRide(activeResult.ride ?? null);
+        if (!active) return;
+        setConnectionStatus("connected");
+        retryDelay = 4000;
+        const pending = (offerResult.offers ?? []) as Offer[];
+        const now = Date.now();
+        for (const expired of pending.filter(item => new Date(item.expires_at).getTime() <= now)) {
+          void dispatch("expire_offer", { offerId: expired.id }).catch(() => undefined);
         }
-      } catch (e) {
-        if (active) setMessage(e instanceof Error ? e.message : "Actualisation des courses impossible. Vérifiez votre connexion.");
+        const validOffers = pending.filter(item => new Date(item.expires_at).getTime() > now);
+        const currentIds = new Set(validOffers.map(item => item.id));
+        if (hasLoadedOffers.current) {
+          const fresh = validOffers.filter(item => !knownOfferIds.current.has(item.id));
+          if (fresh.length) {
+            const offer = fresh[0];
+            const vehicleLabel = offer.ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture";
+            setNewOfferNotice("Nouvelle course disponible · " + vehicleLabel + " · réponse sous 25 secondes.");
+            Vibration.vibrate([0, 300, 150, 300]);
+            void Notifications.scheduleNotificationAsync({
+              content: {
+                title: "Nouvelle course YOUGO",
+                body: "Une demande " + vehicleLabel + " est disponible. Ouvrez YOUGO Driver pour répondre.",
+                sound: "default",
+                data: { offerId: offer.id },
+                ...(Platform.OS === "android" ? { channelId: "driver-offers" } : {})
+              },
+              trigger: null
+            }).catch(() => undefined);
+          }
+        }
+        knownOfferIds.current = currentIds;
+        hasLoadedOffers.current = true;
+        setVehicles((v.data ?? []) as Vehicle[]);
+        setOffers(validOffers);
+        setActiveRide(activeResult.ride ?? null);
+      } catch {
+        if (active) {
+          setConnectionStatus("reconnecting");
+          setMessage("Connexion instable. YOUGO Driver réessaie automatiquement…");
+          retryDelay = Math.min(Math.max(retryDelay * 1.7, 6000), 30000);
+        }
       } finally {
         loading = false;
+        if (active) timer = setTimeout(() => { void load(); }, retryDelay);
       }
     };
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") {
+        retryDelay = 4000;
+        void load();
+      }
+    });
     void load();
-    const timer = setInterval(() => { void load(); }, 4000);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      subscription.remove();
+    };
   }, [session, driver?.id]);
 
   async function updateRideStatus(status: "driver_arriving" | "arrived" | "in_progress" | "completed") {
@@ -373,9 +444,15 @@ export default function App() {
   }
 
   async function respond(offerId: string, accept: boolean) {
+    const selectedOffer = offers.find(item => item.id === offerId);
+    if (!selectedOffer || new Date(selectedOffer.expires_at).getTime() <= Date.now()) {
+      setOffers(items => items.filter(item => item.id !== offerId));
+      setMessage("Cette offre a expiré. La liste des courses va être actualisée.");
+      void dispatch("expire_offer", { offerId }).catch(() => undefined);
+      return;
+    }
     setBusy(true);
     try {
-      const selectedOffer = offers.find(item => item.id === offerId);
       const result = await dispatch(accept ? "accept_offer" : "decline_offer", { offerId });
       setOffers(items => items.filter(item => item.id !== offerId));
       if (accept) {
@@ -383,7 +460,18 @@ export default function App() {
         setDriver(current => current ? { ...current, availability: "on_trip" } : current);
         setMessage("Course acceptée. Référence : " + String(result.rideId));
       } else setMessage("Offre refusée. La recherche du prochain chauffeur reprend.");
-    } catch (e) { Alert.alert("Offre", e instanceof Error ? e.message : "Réponse impossible."); }
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : "Réponse impossible.";
+      const normalized = detail.toLowerCase();
+      if (normalized.includes("expired") || normalized.includes("expire") || normalized.includes("taken") || normalized.includes("already") || normalized.includes("accepted") || normalized.includes("not found")) {
+        setOffers(items => items.filter(item => item.id !== offerId));
+        setMessage(normalized.includes("expir") ? "Cette offre a expiré." : "Cette course vient d\u0027être acceptée par un autre chauffeur ou n\u0027est plus disponible.");
+        void dispatch("get_offers").then(result => setOffers(((result.offers ?? []) as Offer[]).filter(item => new Date(item.expires_at).getTime() > Date.now()))).catch(() => undefined);
+      } else {
+        setConnectionStatus("reconnecting");
+        Alert.alert("Offre", detail + "\nVérifiez votre connexion puis réessayez si l\u0027offre est toujours disponible.");
+      }
+    }
     finally { setBusy(false); }
   }
 
@@ -402,6 +490,8 @@ export default function App() {
           <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
         </View> : <>
           <Text style={styles.signed}>Connecté : {session.user.email}</Text>
+          <View style={[styles.connectionBanner, connectionStatus === "reconnecting" && styles.connectionWarning]}><Text style={styles.connectionText}>{connectionStatus === "connected" ? "● Connexion active · actualisation automatique" : "◌ Connexion interrompue · reconnexion en cours"}</Text></View>
+          {newOfferNotice ? <TouchableOpacity onPress={() => { setActiveTab("courses"); setNewOfferNotice(""); }} style={styles.newOfferBanner}><Text style={styles.newOfferText}>🔔 {newOfferNotice} · Voir</Text></TouchableOpacity> : null}
                     {activeTab === "home" && <>
 <View style={styles.homeHeader}><View style={{flex:1}}><Text style={styles.eyebrow}>YOUGO DRIVER · ESPACE PARTENAIRE</Text><Text style={styles.homeTitle}>Votre journée,{"\n"}en toute simplicité.</Text><Text style={styles.homeSubtitle}>Gérez vos courses et votre activité depuis un seul endroit.</Text></View><View style={styles.avatar}><Text style={styles.avatarText}>Y</Text></View></View>
           <View style={styles.statusCard}><View style={styles.statusTop}><View><Text style={styles.cardEyebrow}>VOTRE DISPONIBILITÉ</Text><Text style={styles.statusHeadline}>{driver?.availability === "online" ? "Vous êtes en ligne" : driver?.availability === "on_trip" ? "Course en cours" : "Vous êtes hors ligne"}</Text><Text style={styles.statusCaption}>{driver?.approval_status === "approved" ? "Compte chauffeur approuvé" : "Validation du compte requise"}</Text></View><View style={[styles.statusDot,driver?.availability === "online" && styles.statusDotOnline]}/></View>{driver?.approval_status === "approved" ? <Action label={driver.availability === "online" ? "Passer hors ligne" : "Passer en ligne"} onPress={toggleAvailability} disabled={busy || driver.availability === "on_trip"}/> : <Text style={styles.statusCaption}>Complétez votre dossier et attendez l'approbation YOUGO pour recevoir des courses.</Text>}</View>
@@ -617,6 +707,7 @@ function Action({ label, onPress, disabled, secondary }: { label: string; onPres
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F5F6F8" }, content: { padding: 20, paddingBottom: 48 },
+  connectionBanner:{backgroundColor:"#EAF8EF",borderRadius:10,padding:10,marginBottom:10},connectionWarning:{backgroundColor:"#FFF1F0"},connectionText:{color:"#344054",fontSize:11,fontWeight:"800"},newOfferBanner:{backgroundColor:"#FFF3D9",borderColor:"#F5A623",borderWidth:1,borderRadius:12,padding:13,marginBottom:12},newOfferText:{color:"#8A5100",fontSize:12,fontWeight:"900"},
   homeHeader:{flexDirection:"row",alignItems:"flex-start",justifyContent:"space-between",marginTop:18,marginBottom:20},eyebrow:{color:"#8A5100",fontSize:10,fontWeight:"900",letterSpacing:1.5},homeTitle:{color:"#101828",fontSize:29,lineHeight:34,fontWeight:"900",marginTop:9},homeSubtitle:{color:"#667085",fontSize:13,lineHeight:19,marginTop:8,maxWidth:270},avatar:{width:46,height:46,borderRadius:16,backgroundColor:"#F5A623",alignItems:"center",justifyContent:"center"},avatarText:{color:"#17202D",fontWeight:"900",fontSize:22},statusCard:{backgroundColor:"#17202D",borderRadius:20,padding:18,marginBottom:14},statusTop:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:12},cardEyebrow:{color:"#F5C46D",fontSize:10,fontWeight:"900",letterSpacing:1.2},statusHeadline:{color:"#FFFFFF",fontSize:21,fontWeight:"900",marginTop:7},statusCaption:{color:"#D0D5DD",fontSize:12,lineHeight:18,marginTop:5},statusDot:{width:12,height:12,borderRadius:6,backgroundColor:"#98A2B3"},statusDotOnline:{backgroundColor:"#32D583"},metricGrid:{flexDirection:"row",gap:10,marginBottom:22},metricCard:{flex:1,backgroundColor:"#FFFFFF",borderRadius:16,padding:15,borderWidth:1,borderColor:"#EAECF0"},metricLabel:{color:"#667085",fontSize:9,fontWeight:"900",letterSpacing:1},metricValue:{color:"#101828",fontSize:27,fontWeight:"900",marginTop:7},metricFoot:{color:"#667085",fontSize:10,marginTop:3},sectionIntro:{marginBottom:12},sectionTitle:{color:"#101828",fontSize:19,fontWeight:"900"},sectionDescription:{color:"#667085",fontSize:12,marginTop:4},quickGrid:{flexDirection:"row",flexWrap:"wrap",gap:10,marginBottom:20},quickCard:{width:"48%",flexGrow:1,minHeight:116,backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:14},quickIcon:{color:"#9B6100",fontSize:17,fontWeight:"900",marginBottom:9},quickTitle:{color:"#101828",fontSize:14,fontWeight:"900"},quickDescription:{color:"#667085",fontSize:11,marginTop:4},tabBar:{flexDirection:"row",justifyContent:"space-between",backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:5,marginBottom:18},tabItem:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:9,borderRadius:12},tabItemActive:{backgroundColor:"#FFF3D9"},tabSymbol:{color:"#667085",fontSize:14,fontWeight:"900"},tabLabel:{color:"#667085",fontSize:10,fontWeight:"700",marginTop:3},tabTextActive:{color:"#8A5100"},earningsPlaceholder:{backgroundColor:"#F8FAFC",borderRadius:14,borderWidth:1,borderColor:"#EAECF0",padding:18,alignItems:"center"},earningsIcon:{color:"#9B6100",fontWeight:"900",fontSize:20},earningsTitle:{color:"#101828",fontWeight:"900",fontSize:16,marginTop:10,textAlign:"center"},
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
