@@ -42,16 +42,19 @@ type RideRow = SimpleRow & {
   id: string; passenger_user_id: string; assigned_driver_profile_id: string | null; assigned_vehicle_id: string | null;
   status: string; vehicle_category: string; fare_estimate_gmd: number | null; currency: string | null;
   requested_at: string; pickup_lat: number | null; pickup_lng: number | null; destination_lat: number | null; destination_lng: number | null;
+  dispatch_round: number;
 };
+type RideOfferRow = { id: string; ride_id: string; driver_profile_id: string; status: string; offered_at: string; expires_at: string; responded_at: string | null };
+type MatchingLocationRow = { driver_profile_id: string; latitude: number; longitude: number; accuracy_meters: number | null; recorded_at: string };
 type RideEventRow = { id: string; event_type: string; event_data: Record<string, unknown> | null; created_at: string };
 type DriverLocationRow = { latitude: number; longitude: number; accuracy_meters: number | null; recorded_at: string };
 type DashboardData = {
   clients: ClientRow[]; drivers: DriverRow[]; vehicles: VehicleRow[]; rides: RideRow[]; incidents: SimpleRow[];
-  zones: SimpleRow[]; audit: AuditRow[];
+  zones: SimpleRow[]; audit: AuditRow[]; offers: RideOfferRow[]; locations: MatchingLocationRow[];
   counts: { clients: number; drivers: number; vehicles: number; rides: number; incidents: number; zones: number };
 };
 
-type Tab = "overview" | "clients" | "drivers" | "vehicles" | "support" | "audit" | "rides" | "zones";
+type Tab = "overview" | "matching" | "clients" | "drivers" | "vehicles" | "support" | "audit" | "rides" | "zones";
 
 function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -105,12 +108,12 @@ function App() {
         setIsAdmin(false); setData(null); return;
       }
       setIsAdmin(true);
-      const [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit] = await Promise.all([
+      const [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit, offers, locations] = await Promise.all([
         supabase.from("profiles").select("id,full_name,phone,created_at").eq("account_role", "passenger").order("created_at", { ascending: false }).limit(200),
         supabase.rpc("admin_list_client_account_status"),
         supabase.from("driver_profiles").select("id,user_id,approval_status,availability,created_at,profiles!driver_profiles_user_id_fkey(full_name,phone)").order("created_at", { ascending: false }).limit(100),
         supabase.from("vehicles").select("id,driver_profile_id,category,make,model,registration_number,approval_status,created_at,driver_profiles!vehicles_driver_profile_id_fkey(user_id,profiles!driver_profiles_user_id_fkey(full_name,phone))").order("created_at", { ascending: false }).limit(100),
-        supabase.from("rides").select("id,passenger_user_id,assigned_driver_profile_id,assigned_vehicle_id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,pickup_lat,pickup_lng,destination_lat,destination_lng").order("requested_at", { ascending: false }).limit(100),
+        supabase.from("rides").select("id,passenger_user_id,assigned_driver_profile_id,assigned_vehicle_id,status,vehicle_category,fare_estimate_gmd,currency,requested_at,pickup_lat,pickup_lng,destination_lat,destination_lng,dispatch_round").order("requested_at", { ascending: false }).limit(100),
         supabase.from("incident_reports").select("id,category,status,created_at").order("created_at", { ascending: false }).limit(8),
         supabase.from("service_zones").select("id,name,is_active,created_at").order("created_at", { ascending: false }).limit(100),
         supabase.from("profiles").select("id", { count: "exact", head: true }).eq("account_role", "passenger"),
@@ -119,9 +122,11 @@ function App() {
         supabase.from("rides").select("id", { count: "exact", head: true }),
         supabase.from("incident_reports").select("id", { count: "exact", head: true }),
         supabase.from("service_zones").select("id", { count: "exact", head: true }),
-        supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,previous_data,new_data,reason,created_at").order("created_at", { ascending: false }).limit(50)
+        supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,previous_data,new_data,reason,created_at").order("created_at", { ascending: false }).limit(50),
+        supabase.from("ride_offers").select("id,ride_id,driver_profile_id,status,offered_at,expires_at,responded_at").order("offered_at", { ascending: false }).limit(200),
+        supabase.from("driver_locations").select("driver_profile_id,latitude,longitude,accuracy_meters,recorded_at").order("recorded_at", { ascending: false }).limit(100)
       ]);
-      const firstError = [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit].find((result) => result.error)?.error;
+      const firstError = [clients, clientStatuses, drivers, vehicles, rides, incidents, zones, clientCount, driverCount, vehicleCount, rideCount, incidentCount, zoneCount, audit, offers, locations].find((result) => result.error)?.error;
       if (firstError) throw firstError;
       setData({
         clients: ((clients.data ?? []) as Omit<ClientRow, "account_status" | "banned_until">[]).map(client => {
@@ -132,6 +137,7 @@ function App() {
         vehicles: (vehicles.data ?? []) as unknown as VehicleRow[],
         rides: (rides.data ?? []) as RideRow[], incidents: (incidents.data ?? []) as SimpleRow[],
         zones: (zones.data ?? []) as SimpleRow[], audit: (audit.data ?? []) as unknown as AuditRow[],
+        offers: (offers.data ?? []) as RideOfferRow[], locations: (locations.data ?? []) as MatchingLocationRow[],
         counts: {
           clients: clientCount.count ?? 0, drivers: driverCount.count ?? 0, vehicles: vehicleCount.count ?? 0,
           rides: rideCount.count ?? 0, incidents: incidentCount.count ?? 0,
@@ -372,6 +378,7 @@ function App() {
         <button className={tab === "overview" ? "tab active" : "tab"} onClick={() => setTab("overview")}>Vue générale</button>
         <button className={tab === "clients" ? "tab active" : "tab"} onClick={() => setTab("clients")}>Clients ({data.clients.length})</button>
         <button className={tab === "rides" ? "tab active" : "tab"} onClick={() => setTab("rides")}>Courses ({data.counts.rides})</button>
+        <button className={tab === "matching" ? "tab active" : "tab"} onClick={() => setTab("matching")}>Matching & Dispatch</button>
         <button className={tab === "drivers" ? "tab active" : "tab"} onClick={() => setTab("drivers")}>Chauffeurs ({data.drivers.length})</button>
         <button className={tab === "vehicles" ? "tab active" : "tab"} onClick={() => setTab("vehicles")}>Véhicules ({data.vehicles.length})</button>
         <button className={tab === "support" ? "tab active" : "tab"} onClick={() => setTab("support")}>Assistance ({data.counts.incidents})</button>
@@ -379,6 +386,7 @@ function App() {
         <button className={tab === "zones" ? "tab active" : "tab"} onClick={() => setTab("zones")}>Zones ({data.counts.zones})</button>
       </nav>
       {tab === "overview" && <OperationsOverview data={data} onNavigate={setTab} />}
+      {tab === "matching" && <MatchingDispatch data={data} onRefresh={() => void loadDashboard()} loading={loadingData} />}
       {tab === "clients" && <section className="panel data-panel"><div className="panel-heading"><div><h2>Comptes clients</h2><p>Consultez les informations autorisées, les courses et les signalements de chaque client.</p></div></div>
         {data.clients.length === 0 ? <p>Aucun compte client pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Nom complet</th><th>Téléphone</th><th>Inscription</th><th>État du compte</th><th>Identifiant du compte</th><th>Dossier</th><th>Action</th></tr></thead><tbody>
           {data.clients.map((client) => <tr key={client.id}><td>{client.full_name || "—"}</td><td>{client.phone || "—"}</td><td>{formatDate(client.created_at)}</td><td><Status value={client.account_status} /></td><td className="mono">{client.id}</td><td><button className="small secondary" onClick={() => setSelectedClientId(selectedClientId === client.id ? "" : client.id)}>{selectedClientId === client.id ? "Fermer" : "Voir le dossier"}</button></td><td><button className={client.account_status === "suspended" ? "small" : "small danger"} disabled={!!clientAccountActionId} onClick={() => void changeClientAccountStatus(client.id, client.account_status === "suspended" ? "reactivate" : "suspend", client.full_name || client.id.slice(0, 8))}>{clientAccountActionId === client.id ? "Enregistrement…" : client.account_status === "suspended" ? "Réactiver" : "Suspendre"}</button></td></tr>)}
@@ -523,6 +531,7 @@ function OperationsOverview({ data, onNavigate }: { data: DashboardData; onNavig
       <section className="panel overview-shortcuts">
         <div className="panel-heading"><div><h2>Accès rapide</h2><p>Les espaces de gestion du centre opérationnel.</p></div></div>
         <div className="shortcut-grid">
+          <button onClick={() => onNavigate("matching")}><strong>Matching & Dispatch</strong><small>Demandes, offres et disponibilité GPS</small></button>
           <button onClick={() => onNavigate("clients")}><strong>Clients</strong><small>Comptes et historique</small></button>
           <button onClick={() => onNavigate("drivers")}><strong>Chauffeurs</strong><small>Profils et approbations</small></button>
           <button onClick={() => onNavigate("vehicles")}><strong>Véhicules</strong><small>Contrôle des véhicules</small></button>
@@ -537,6 +546,66 @@ function OperationsOverview({ data, onNavigate }: { data: DashboardData; onNavig
       </section>
     </div>
     <p className="footnote">Les indicateurs sont calculés à partir des enregistrements chargés. Ils ne représentent pas encore un flux temps réel ni un inventaire complet de toute la flotte.</p>
+  </section>;
+}
+
+
+function MatchingDispatch({ data, onRefresh, loading }: { data: DashboardData; onRefresh: () => void; loading: boolean }) {
+  const now = Date.now();
+  const activeRides = data.rides.filter(ride => ["searching", "offered"].includes(ride.status));
+  const openOffers = data.offers.filter(offer => offer.status === "pending" && new Date(offer.expires_at).getTime() > now);
+  const freshGps = data.locations.filter(location => {
+    const age = (now - new Date(location.recorded_at).getTime()) / 1000;
+    const driver = data.drivers.find(item => item.id === location.driver_profile_id);
+    return age >= 0 && age <= 120 && location.accuracy_meters != null && location.accuracy_meters <= 100
+      && driver?.approval_status === "approved" && driver.availability === "online";
+  });
+  const driverName = (id: string) => {
+    const driver = data.drivers.find(item => item.id === id);
+    return driver?.profiles?.full_name || id.slice(0, 8);
+  };
+  const radiusForRound = (round: number) => round === 1 ? "2 km" : round === 2 ? "4 km" : round === 3 ? "6 km" : "Non démarré";
+  return <section className="matching-page">
+    <div className="panel data-panel">
+      <div className="panel-heading"><div><h2>Matching & Dispatch</h2><p>Supervision des demandes Client et des offres envoyées aux chauffeurs.</p></div><button className="secondary" onClick={onRefresh} disabled={loading}>{loading ? "Actualisation…" : "Actualiser"}</button></div>
+      <div className="overview-kpis">
+        <article className="overview-kpi"><span>Clients en recherche</span><strong>{activeRides.length}</strong><small>Sur les 100 dernières courses chargées</small></article>
+        <article className="overview-kpi"><span>Offres en attente</span><strong>{openOffers.length}</strong><small>Chronomètres non expirés</small></article>
+        <article className="overview-kpi"><span>Chauffeurs en ligne avec GPS récent</span><strong>{freshGps.length}</strong><small>Position ≤ 120 s, précision ≤ 100 m</small></article>
+        <article className="overview-kpi"><span>Offres consultées</span><strong>{data.offers.length}</strong><small>200 dernières propositions chargées au maximum</small></article>
+      </div>
+    </div>
+    <div className="panel data-panel">
+      <div className="panel-heading"><div><h2>Demandes actives</h2><p>Chaque demande est envoyée aux chauffeurs admissibles par vagues successives.</p></div></div>
+      {activeRides.length === 0 ? <p>Aucune demande en cours de recherche.</p> : <div className="table-wrap"><table><thead><tr><th>Course</th><th>Type</th><th>Statut</th><th>Tour / rayon</th><th>Offres ouvertes</th><th>Point client</th><th>Demande</th></tr></thead><tbody>
+        {activeRides.map(ride => {
+          const offers = data.offers.filter(offer => offer.ride_id === ride.id);
+          const pending = offers.filter(offer => offer.status === "pending" && new Date(offer.expires_at).getTime() > now);
+          return <tr key={ride.id}><td className="mono">{ride.id.slice(0, 8)}</td><td>{ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</td><td><Status value={ride.status} /></td><td>{ride.dispatch_round}/3 · {radiusForRound(ride.dispatch_round)}</td><td>{pending.length}</td><td>{ride.pickup_lat == null || ride.pickup_lng == null ? "—" : ride.pickup_lat.toFixed(4) + ", " + ride.pickup_lng.toFixed(4)}</td><td>{formatDate(ride.requested_at)}</td></tr>;
+        })}
+      </tbody></table></div>}
+    </div>
+    <div className="panel data-panel">
+      <div className="panel-heading"><div><h2>Offres envoyées aux chauffeurs</h2><p>Le premier chauffeur qui accepte est confirmé par le serveur ; les autres offres sont annulées.</p></div></div>
+      {data.offers.length === 0 ? <p>Aucune offre enregistrée pour le moment.</p> : <div className="table-wrap"><table><thead><tr><th>Course</th><th>Chauffeur</th><th>Statut</th><th>Envoyée à</th><th>Expiration</th><th>Chrono</th></tr></thead><tbody>
+        {data.offers.slice(0, 80).map(offer => {
+          const seconds = Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - now) / 1000));
+          return <tr key={offer.id}><td className="mono">{offer.ride_id.slice(0, 8)}</td><td>{driverName(offer.driver_profile_id)}</td><td><Status value={offer.status} /></td><td>{formatDate(offer.offered_at)}</td><td>{formatDate(offer.expires_at)}</td><td>{offer.status === "pending" && seconds > 0 ? seconds + " s" : offer.status === "accepted" ? "Acceptée" : "Terminée"}</td></tr>;
+        })}
+      </tbody></table></div>}
+    </div>
+    <div className="panel data-panel">
+      <div className="panel-heading"><div><h2>Chauffeurs et positions GPS</h2><p>Dernières positions connues, sans inventer de coordonnées.</p></div></div>
+      {data.locations.length === 0 ? <p>Aucune position GPS reçue.</p> : <div className="table-wrap"><table><thead><tr><th>Chauffeur</th><th>Disponibilité</th><th>Latitude</th><th>Longitude</th><th>Précision</th><th>Actualisée</th></tr></thead><tbody>
+        {data.locations.slice(0, 80).map(location => {
+          const driver = data.drivers.find(item => item.id === location.driver_profile_id);
+          const age = (now - new Date(location.recorded_at).getTime()) / 1000;
+          const current = age >= 0 && age <= 120 && location.accuracy_meters != null && location.accuracy_meters <= 100;
+          return <tr key={location.driver_profile_id}><td>{driverName(location.driver_profile_id)}</td><td>{driver?.availability || "—"} · {driver?.approval_status || "—"}</td><td>{location.latitude.toFixed(5)}</td><td>{location.longitude.toFixed(5)}</td><td>{location.accuracy_meters == null ? "—" : Math.round(location.accuracy_meters) + " m"}</td><td><Status value={current ? "active" : "inactive"} /> {formatDate(location.recorded_at)}</td></tr>;
+        })}
+      </tbody></table></div>}
+    </div>
+    <p className="footnote">Le matching utilise actuellement les rayons GPS de 2, 4 et 6 km, la catégorie du véhicule, l'approbation, la disponibilité, une position de moins de 120 secondes et une précision maximale de 100 m. Les chauffeurs reçoivent les offres via l'actualisation de l'application (4 secondes) ; les notifications push ne sont pas encore configurées. Les zones polygonales ne sont pas configurées, donc le rayon autour du point de prise en charge sert de périmètre de recherche.</p>
   </section>;
 }
 
