@@ -126,8 +126,8 @@ export default function App() {
       if (!(await isStillSignedIn())) return;
       setDriver(result.driver as Driver);
       setRideHistory((historyResult.data ?? []) as DriverRideHistory[]);
-      setFullName(userProfileResult.data?.full_name ?? "");
-      setPhone(userProfileResult.data?.phone ?? "");
+      setFullName(userProfileResult.data?.full_name ?? String(session?.user.user_metadata?.full_name ?? ""));
+      setPhone(userProfileResult.data?.phone ?? String(session?.user.user_metadata?.phone ?? ""));
       setAddress(userProfileResult.data?.address ?? "");
       setLicenceNumber(driverProfileResult.data?.licence_number ?? "");
       setServiceArea(driverProfileResult.data?.service_area ?? "");
