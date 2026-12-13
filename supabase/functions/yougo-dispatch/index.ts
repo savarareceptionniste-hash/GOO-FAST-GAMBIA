@@ -2,27 +2,13 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const URL=Deno.env.get("SUPABASE_URL")!, ANON=Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(URL,SERVICE,{auth:{persistSession:false}});
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
-const GPS_MAX_AGE_SECONDS=120, GPS_MAX_ACCURACY_METERS=100, SEARCH_RADIUS_METERS=5000, OFFER_TTL_SECONDS=25;
+const GPS_MAX_AGE_SECONDS=120, GPS_MAX_ACCURACY_METERS=100, OFFER_TTL_SECONDS=25;
 const json=(b:unknown,s=200)=>new Response(JSON.stringify(b),{status:s,headers:cors});
 function distance(a:number,b:number,c:number,d:number){const r=(v:number)=>v*Math.PI/180, x=Math.sin(r(c-a)/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(r(d-b)/2)**2;return 6371000*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
-async function noDrivers(id:string,reason:string){await admin.from("rides").update({status:"no_driver_found",updated_at:new Date().toISOString()}).eq("id",id);await admin.from("ride_events").insert({ride_id:id,event_type:"no_driver_found",event_data:{reason}});return{assigned:false,reason};}
 async function nextOffer(id:string){
- const {data:r,error:re}=await admin.from("rides").select("*").eq("id",id).single();if(re||!r)throw new Error("Ride not found");if(!["searching","offered"].includes(r.status)||r.assigned_driver_profile_id)return{assigned:false,reason:"ride_not_searchable"};
- const {data:ps,error:pe}=await admin.from("driver_profiles").select("id,user_id").eq("approval_status","approved").eq("availability","online");if(pe)throw pe;if(!ps?.length)return noDrivers(id,"no_eligible_driver");
- const ids=ps.map(x=>x.id), [v,l,a,o]=await Promise.all([
-  admin.from("vehicles").select("id,driver_profile_id,category").in("driver_profile_id",ids).eq("category",r.vehicle_category).eq("approval_status","approved"),
-  admin.from("driver_locations").select("driver_profile_id,latitude,longitude,accuracy_meters,recorded_at").in("driver_profile_id",ids),
-  admin.from("rides").select("assigned_driver_profile_id").in("assigned_driver_profile_id",ids).in("status",["assigned","driver_arriving","arrived","in_progress"]),
-  admin.from("ride_offers").select("driver_profile_id").eq("ride_id",id)
- ]);if(v.error)throw v.error;if(l.error)throw l.error;if(a.error)throw a.error;if(o.error)throw o.error;
- const active=new Set((a.data??[]).map(x=>x.assigned_driver_profile_id)),used=new Set((o.data??[]).map(x=>x.driver_profile_id));
- const vm=new Map((v.data??[]).map(x=>[x.driver_profile_id,x])),lm=new Map((l.data??[]).map(x=>[x.driver_profile_id,x])),now=Date.now();
- const cs=ps.flatMap(p=>{const vv=vm.get(p.id),ll=lm.get(p.id);if(!vv||!ll||active.has(p.id)||used.has(p.id))return[];const age=(now-new Date(ll.recorded_at).getTime())/1000;if(age<0||age>GPS_MAX_AGE_SECONDS||(ll.accuracy_meters!=null&&ll.accuracy_meters>GPS_MAX_ACCURACY_METERS))return[];const d=distance(r.pickup_lat,r.pickup_lng,ll.latitude,ll.longitude);return d<=SEARCH_RADIUS_METERS?[{p,d}]:[];}).sort((x,y)=>x.d-y.d);
- const c=cs[0];if(!c)return noDrivers(id,"candidate_pool_exhausted");
- const expiresAt=new Date(now+OFFER_TTL_SECONDS*1000).toISOString(),{data:offer,error:oe}=await admin.from("ride_offers").insert({ride_id:id,driver_profile_id:c.p.id,expires_at:expiresAt}).select("id").single();if(oe)throw oe;
- await admin.from("rides").update({status:"offered",updated_at:new Date().toISOString()}).eq("id",id);
- await admin.from("ride_events").insert({ride_id:id,event_type:"driver_offer_sent",event_data:{offer_id:offer.id,driver_profile_id:c.p.id,distance_meters:Math.round(c.d),expires_at:expiresAt}});
- return{assigned:false,offerId:offer.id,expiresAt};
+ const {data,error}=await admin.rpc("dispatch_next_ride_round",{p_ride_id:id});
+ if(error)throw error;
+ return data??{assigned:false,reason:"dispatch_unavailable"};
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});if(req.method!=="POST")return json({error:"Method not allowed"},405);
@@ -33,6 +19,13 @@ Deno.serve(async req=>{
   if(b.action==="apply_driver"){
    const {error}=await admin.from("driver_profiles").upsert({user_id:u.id},{onConflict:"user_id",ignoreDuplicates:true});if(error)throw error;
    const {data,error:e}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).single();if(e)throw e;return json({driver:data});
+  }
+  if(b.action==="refresh_dispatch"){
+   if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
+   const {data:r,error:re}=await admin.from("rides").select("id,status,passenger_user_id").eq("id",b.rideId).eq("passenger_user_id",u.id).maybeSingle();
+   if(re)throw re;if(!r)return json({error:"Ride not found"},404);
+   if(!["searching","offered"].includes(r.status))return json({dispatch:{assigned:false,reason:"ride_not_searchable",status:r.status}});
+   return json({dispatch:await nextOffer(r.id)});
   }
   if(b.action==="get_ride_confirmation"){
    if(typeof b.rideId!=="string")return json({error:"rideId required"},400);
@@ -80,7 +73,7 @@ Deno.serve(async req=>{
    const {data:os,error:oe}=await admin.from("ride_offers").select("id,ride_id,expires_at,offered_at").eq("driver_profile_id",d.id).eq("status","pending").order("offered_at",{ascending:false}).limit(20);
    if(oe)throw oe;if(!os?.length)return json({offers:[]});
    const rideIds=[...new Set(os.map(x=>x.ride_id))];
-   const {data:rs,error:re}=await admin.from("rides").select("id,vehicle_category,pickup_lat,pickup_lng,destination_lat,destination_lng,fare_estimate_gmd,currency,requested_at").in("id",rideIds);
+   const {data:rs,error:re}=await admin.from("rides").select("id,vehicle_category,pickup_lat,pickup_lng,destination_lat,destination_lng,fare_estimate_gmd,currency,requested_at,dispatch_round").in("id",rideIds);
    if(re)throw re;
    const rm=new Map((rs??[]).map(r=>[r.id,r]));
    return json({offers:os.flatMap(o=>{const ride=rm.get(o.ride_id);return ride?[{id:o.id,ride_id:o.ride_id,expires_at:o.expires_at,offered_at:o.offered_at,ride}]:[]})});
