@@ -400,12 +400,14 @@ export default function App() {
           <Action label="Créer un compte" onPress={() => authenticate(true)} disabled={busy} secondary />
         </View> : <>
           <Text style={styles.signed}>Connecté : {session.user.email}</Text>
-                    {activeTab === "home" && <>\n<View style={styles.homeHeader}><View style={{flex:1}}><Text style={styles.eyebrow}>YOUGO DRIVER · ESPACE PARTENAIRE</Text><Text style={styles.homeTitle}>Votre journée,{"\n"}en toute simplicité.</Text><Text style={styles.homeSubtitle}>Gérez vos courses et votre activité depuis un seul endroit.</Text></View><View style={styles.avatar}><Text style={styles.avatarText}>Y</Text></View></View>
+                    {activeTab === "home" && <>
+<View style={styles.homeHeader}><View style={{flex:1}}><Text style={styles.eyebrow}>YOUGO DRIVER · ESPACE PARTENAIRE</Text><Text style={styles.homeTitle}>Votre journée,{"\n"}en toute simplicité.</Text><Text style={styles.homeSubtitle}>Gérez vos courses et votre activité depuis un seul endroit.</Text></View><View style={styles.avatar}><Text style={styles.avatarText}>Y</Text></View></View>
           <View style={styles.statusCard}><View style={styles.statusTop}><View><Text style={styles.cardEyebrow}>VOTRE DISPONIBILITÉ</Text><Text style={styles.statusHeadline}>{driver?.availability === "online" ? "Vous êtes en ligne" : driver?.availability === "on_trip" ? "Course en cours" : "Vous êtes hors ligne"}</Text><Text style={styles.statusCaption}>{driver?.approval_status === "approved" ? "Compte chauffeur approuvé" : "Validation du compte requise"}</Text></View><View style={[styles.statusDot,driver?.availability === "online" && styles.statusDotOnline]}/></View>{driver?.approval_status === "approved" ? <Action label={driver.availability === "online" ? "Passer hors ligne" : "Passer en ligne"} onPress={toggleAvailability} disabled={busy || driver.availability === "on_trip"}/> : <Text style={styles.statusCaption}>Complétez votre dossier et attendez l'approbation YOUGO pour recevoir des courses.</Text>}</View>
           <View style={styles.metricGrid}><View style={styles.metricCard}><Text style={styles.metricLabel}>COURSES TERMINÉES</Text><Text style={styles.metricValue}>{rideHistory.filter(item=>item.status==="completed").length}</Text><Text style={styles.metricFoot}>Sur les 30 dernières chargées</Text></View><View style={styles.metricCard}><Text style={styles.metricLabel}>OFFRES ACTIVES</Text><Text style={styles.metricValue}>{offers.length}</Text><Text style={styles.metricFoot}>Propositions en attente</Text></View></View>
           <View style={styles.sectionIntro}><Text style={styles.sectionTitle}>Accès rapide</Text><Text style={styles.sectionDescription}>Les outils essentiels de votre activité.</Text></View>
           <View style={styles.quickGrid}><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("courses")}><Text style={styles.quickIcon}>↗</Text><Text style={styles.quickTitle}>Mes courses</Text><Text style={styles.quickDescription}>Offres et course active</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("earnings")}><Text style={styles.quickIcon}>GMD</Text><Text style={styles.quickTitle}>Mes revenus</Text><Text style={styles.quickDescription}>Bientôt disponible</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("support")}><Text style={styles.quickIcon}>?</Text><Text style={styles.quickTitle}>Assistance</Text><Text style={styles.quickDescription}>Contacter YOUGO</Text></TouchableOpacity><TouchableOpacity style={styles.quickCard} onPress={()=>setActiveTab("profile")}><Text style={styles.quickIcon}>◎</Text><Text style={styles.quickTitle}>Mon profil</Text><Text style={styles.quickDescription}>Compte et documents</Text></TouchableOpacity></View>
-                    </>}\n<View style={styles.tabBar}>{([{id:"home",label:"Accueil",symbol:"⌂"},{id:"courses",label:"Courses",symbol:"↗"},{id:"earnings",label:"Revenus",symbol:"GMD"},{id:"support",label:"Aide",symbol:"?"},{id:"profile",label:"Profil",symbol:"◎"}] as const).map(tab=><TouchableOpacity key={tab.id} onPress={()=>setActiveTab(tab.id)} style={[styles.tabItem,activeTab===tab.id&&styles.tabItemActive]}><Text style={[styles.tabSymbol,activeTab===tab.id&&styles.tabTextActive]}>{tab.symbol}</Text><Text style={[styles.tabLabel,activeTab===tab.id&&styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>)}</View>
+                    </>}
+<View style={styles.tabBar}>{([{id:"home",label:"Accueil",symbol:"⌂"},{id:"courses",label:"Courses",symbol:"↗"},{id:"earnings",label:"Revenus",symbol:"GMD"},{id:"support",label:"Aide",symbol:"?"},{id:"profile",label:"Profil",symbol:"◎"}] as const).map(tab=><TouchableOpacity key={tab.id} onPress={()=>setActiveTab(tab.id)} style={[styles.tabItem,activeTab===tab.id&&styles.tabItemActive]}><Text style={[styles.tabSymbol,activeTab===tab.id&&styles.tabTextActive]}>{tab.symbol}</Text><Text style={[styles.tabLabel,activeTab===tab.id&&styles.tabTextActive]}>{tab.label}</Text></TouchableOpacity>)}</View>
                     {activeTab === "profile" && <>
 <View style={styles.panel}>
             <Text style={styles.section}>Compte chauffeur</Text>
@@ -516,20 +518,60 @@ export default function App() {
                     </>}
           {activeTab === "courses" && <>
 <View style={styles.panel}>
-            <Text style={styles.section}>Offres de course ({offers.length})</Text>
-            {offers.length === 0 ? <Text style={styles.hint}>Aucune offre active. Laissez l'application ouverte pour vérifier les demandes.</Text> :
-              offers.map(offer => <View key={offer.id} style={styles.offer}>
-                <Text style={styles.offerTitle}>Nouvelle offre — {offer.ride.vehicle_category === "tuk_tuk" ? "Tuk Tuk" : "Voiture"}</Text>
-                <Text style={styles.hint}>Départ : {offer.ride.pickup_lat.toFixed(5)}, {offer.ride.pickup_lng.toFixed(5)}</Text>
-                <Text style={styles.hint}>Destination : {offer.ride.destination_lat.toFixed(5)}, {offer.ride.destination_lng.toFixed(5)}</Text>
-                <Text style={styles.hint}>Distance directe estimée : {straightLineKm(offer.ride.pickup_lat, offer.ride.pickup_lng, offer.ride.destination_lat, offer.ride.destination_lng).toFixed(1)} km (hors détour routier)</Text>
-                {offer.ride.fare_estimate_gmd != null ? <Text style={styles.hint}>Estimation : {Number(offer.ride.fare_estimate_gmd).toFixed(0)} {offer.ride.currency || "GMD"}</Text> : <Text style={styles.hint}>Tarif non estimé — à confirmer avec le passager.</Text>}
-                <Text style={styles.hint}>Temps restant : {Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000))} s · Tour {offer.ride.dispatch_round}/3</Text>
-                <View style={styles.row}>
-                  <Action label="Accepter" onPress={() => respond(offer.id, true)} disabled={busy} />
-                  <Action label="Refuser" onPress={() => respond(offer.id, false)} disabled={busy} secondary />
-                </View>
-              </View>)}
+            <View style={styles.offerHeader}>
+              <View style={{flex:1}}>
+                <Text style={styles.section}>Offres de course</Text>
+                <Text style={styles.hint}>{offers.length} proposition{offers.length > 1 ? "s" : ""} en attente</Text>
+              </View>
+              <View style={styles.offerCount}><Text style={styles.offerCountText}>{offers.length}</Text></View>
+            </View>
+            {offers.length === 0 ? <Text style={styles.hint}>Aucune offre pour le moment. Gardez YOUGO Driver ouvert au premier plan lorsque vous êtes en ligne : les notifications en arrière-plan ne sont pas encore activées.</Text> :
+              offers.map(offer => {
+                const remaining = Math.max(0, Math.ceil((new Date(offer.expires_at).getTime() - clock) / 1000));
+                const routeKm = straightLineKm(offer.ride.pickup_lat, offer.ride.pickup_lng, offer.ride.destination_lat, offer.ride.destination_lng);
+                return <View key={offer.id} style={styles.offerCard}>
+                  <View style={styles.offerHeader}>
+                    <View style={{flex:1}}>
+                      <Text style={styles.offerKicker}>NOUVELLE DEMANDE · {offer.ride.vehicle_category === "tuk_tuk" ? "TUK TUK" : "VOITURE"}</Text>
+                      <Text style={styles.offerMainTitle}>Course à accepter</Text>
+                    </View>
+                    <View style={[styles.countdownPill, remaining <= 8 && styles.countdownUrgent]}>
+                      <Text style={styles.countdownText}>{remaining}s</Text>
+                    </View>
+                  </View>
+                  <View style={styles.routeBlock}>
+                    <View style={styles.routeLine}>
+                      <View style={styles.pickupDot}/>
+                      <View style={{flex:1}}>
+                        <Text style={styles.routeLabel}>PRISE EN CHARGE</Text>
+                        <Text style={styles.routeValue}>{offer.ride.pickup_lat.toFixed(5)}, {offer.ride.pickup_lng.toFixed(5)}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.routeConnector}/>
+                    <View style={styles.routeLine}>
+                      <View style={styles.destinationDot}/>
+                      <View style={{flex:1}}>
+                        <Text style={styles.routeLabel}>DESTINATION</Text>
+                        <Text style={styles.routeValue}>{offer.ride.destination_lat.toFixed(5)}, {offer.ride.destination_lng.toFixed(5)}</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <View style={styles.offerFacts}>
+                    <View style={styles.offerFact}><Text style={styles.factLabel}>DISTANCE DIRECTE</Text><Text style={styles.factValue}>{routeKm.toFixed(1)} km</Text></View>
+                    <View style={styles.offerFact}><Text style={styles.factLabel}>TOUR DE RECHERCHE</Text><Text style={styles.factValue}>{offer.ride.dispatch_round}/3</Text></View>
+                    <View style={styles.offerFact}><Text style={styles.factLabel}>DEMANDE</Text><Text style={styles.factValue}>{new Date(offer.ride.requested_at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</Text></View>
+                  </View>
+                  {offer.ride.fare_estimate_gmd != null
+                    ? <Text style={styles.fareEstimate}>Estimation affichée : {Number(offer.ride.fare_estimate_gmd).toFixed(0)} {offer.ride.currency || "GMD"} · non garantie</Text>
+                    : <Text style={styles.hint}>Tarif non estimé pour cette demande.</Text>}
+                  <Text style={styles.offerDisclaimer}>La distance est calculée à vol d'oiseau, pas selon le trajet routier.</Text>
+                  <Action label="Voir le point de prise en charge" onPress={() => openNavigation(offer.ride.pickup_lat, offer.ride.pickup_lng)} secondary disabled={busy || remaining === 0}/>
+                  <View style={styles.row}>
+                    <Action label="Accepter" onPress={() => respond(offer.id, true)} disabled={busy || remaining === 0}/>
+                    <Action label="Refuser" onPress={() => respond(offer.id, false)} disabled={busy || remaining === 0} secondary/>
+                  </View>
+                </View>;
+              })}
           </View>
                     </>}
           {activeTab === "earnings" && <View style={styles.panel}><Text style={styles.section}>Mes revenus</Text><View style={styles.earningsPlaceholder}><Text style={styles.earningsIcon}>GMD</Text><Text style={styles.earningsTitle}>Votre portefeuille arrive bientôt</Text><Text style={styles.hint}>Les tarifs, commissions YOUGO et moyens de paiement doivent être configurés avant d'afficher des gains ou un solde réel.</Text></View><Text style={styles.hint}>Les estimations de course ne sont pas des revenus confirmés ni des paiements effectués.</Text></View>}
@@ -560,7 +602,7 @@ const styles = StyleSheet.create({
   homeHeader:{flexDirection:"row",alignItems:"flex-start",justifyContent:"space-between",marginTop:18,marginBottom:20},eyebrow:{color:"#8A5100",fontSize:10,fontWeight:"900",letterSpacing:1.5},homeTitle:{color:"#101828",fontSize:29,lineHeight:34,fontWeight:"900",marginTop:9},homeSubtitle:{color:"#667085",fontSize:13,lineHeight:19,marginTop:8,maxWidth:270},avatar:{width:46,height:46,borderRadius:16,backgroundColor:"#F5A623",alignItems:"center",justifyContent:"center"},avatarText:{color:"#17202D",fontWeight:"900",fontSize:22},statusCard:{backgroundColor:"#17202D",borderRadius:20,padding:18,marginBottom:14},statusTop:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",marginBottom:12},cardEyebrow:{color:"#F5C46D",fontSize:10,fontWeight:"900",letterSpacing:1.2},statusHeadline:{color:"#FFFFFF",fontSize:21,fontWeight:"900",marginTop:7},statusCaption:{color:"#D0D5DD",fontSize:12,lineHeight:18,marginTop:5},statusDot:{width:12,height:12,borderRadius:6,backgroundColor:"#98A2B3"},statusDotOnline:{backgroundColor:"#32D583"},metricGrid:{flexDirection:"row",gap:10,marginBottom:22},metricCard:{flex:1,backgroundColor:"#FFFFFF",borderRadius:16,padding:15,borderWidth:1,borderColor:"#EAECF0"},metricLabel:{color:"#667085",fontSize:9,fontWeight:"900",letterSpacing:1},metricValue:{color:"#101828",fontSize:27,fontWeight:"900",marginTop:7},metricFoot:{color:"#667085",fontSize:10,marginTop:3},sectionIntro:{marginBottom:12},sectionTitle:{color:"#101828",fontSize:19,fontWeight:"900"},sectionDescription:{color:"#667085",fontSize:12,marginTop:4},quickGrid:{flexDirection:"row",flexWrap:"wrap",gap:10,marginBottom:20},quickCard:{width:"48%",flexGrow:1,minHeight:116,backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:14},quickIcon:{color:"#9B6100",fontSize:17,fontWeight:"900",marginBottom:9},quickTitle:{color:"#101828",fontSize:14,fontWeight:"900"},quickDescription:{color:"#667085",fontSize:11,marginTop:4},tabBar:{flexDirection:"row",justifyContent:"space-between",backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:5,marginBottom:18},tabItem:{flex:1,alignItems:"center",justifyContent:"center",paddingVertical:9,borderRadius:12},tabItemActive:{backgroundColor:"#FFF3D9"},tabSymbol:{color:"#667085",fontSize:14,fontWeight:"900"},tabLabel:{color:"#667085",fontSize:10,fontWeight:"700",marginTop:3},tabTextActive:{color:"#8A5100"},earningsPlaceholder:{backgroundColor:"#F8FAFC",borderRadius:14,borderWidth:1,borderColor:"#EAECF0",padding:18,alignItems:"center"},earningsIcon:{color:"#9B6100",fontWeight:"900",fontSize:20},earningsTitle:{color:"#101828",fontWeight:"900",fontSize:16,marginTop:10,textAlign:"center"},
   brand: { color: "#101828", fontSize: 36, fontWeight: "900", letterSpacing: 2 }, tagline: { color: "#667085", fontSize: 15 },
   heading: { color: "#101828", fontSize: 25, fontWeight: "800", marginTop: 30, marginBottom: 20 },
-  panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
+  offerCard:{backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:1,borderColor:"#EAECF0",padding:14,marginTop:12},offerHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10},offerCount:{minWidth:32,height:32,borderRadius:16,backgroundColor:"#FFF3D9",alignItems:"center",justifyContent:"center"},offerCountText:{color:"#8A5100",fontWeight:"900"},offerKicker:{color:"#9B6100",fontSize:9,fontWeight:"900",letterSpacing:1},offerMainTitle:{color:"#101828",fontSize:17,fontWeight:"900",marginTop:4},countdownPill:{minWidth:52,alignItems:"center",backgroundColor:"#EAF8EF",borderRadius:20,paddingVertical:7,paddingHorizontal:10},countdownUrgent:{backgroundColor:"#FEE4E2"},countdownText:{color:"#067647",fontWeight:"900",fontSize:14},routeBlock:{backgroundColor:"#F8FAFC",borderRadius:12,padding:12,marginTop:14},routeLine:{flexDirection:"row",alignItems:"center",gap:10},pickupDot:{width:10,height:10,borderRadius:5,backgroundColor:"#12B76A"},destinationDot:{width:10,height:10,borderRadius:2,backgroundColor:"#F79009"},routeConnector:{height:18,width:2,backgroundColor:"#D0D5DD",marginLeft:4,marginVertical:2},routeLabel:{color:"#667085",fontSize:9,fontWeight:"900",letterSpacing:0.8},routeValue:{color:"#344054",fontSize:12,fontWeight:"700",marginTop:3},offerFacts:{flexDirection:"row",gap:6,marginTop:12},offerFact:{flex:1,backgroundColor:"#F8FAFC",borderRadius:9,padding:8},factLabel:{color:"#667085",fontSize:8,fontWeight:"800"},factValue:{color:"#101828",fontSize:12,fontWeight:"900",marginTop:4},fareEstimate:{color:"#067647",fontWeight:"800",fontSize:13,marginTop:12},offerDisclaimer:{color:"#98A2B3",fontSize:10,marginTop:7},  panel: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18, marginBottom: 16, borderWidth: 1, borderColor: "#EAECF0" },
   section: { fontSize: 18, fontWeight: "800", color: "#101828", marginBottom: 14 },
   input: { borderWidth: 1, borderColor: "#D0D5DD", borderRadius: 10, padding: 13, marginBottom: 10, color: "#101828", backgroundColor: "#FFFFFF" },
   row: { flexDirection: "row", gap: 8, marginBottom: 8 },
