@@ -68,8 +68,9 @@ Deno.serve(async req=>{
    return json({updated:true,status:b.status});
   }
   if(b.action==="get_offers"){
-   const {data:d,error:de}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).maybeSingle();
-   if(de)throw de;if(!d)return json({offers:[]});
+   const {data:d,error:de}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).maybeSingle();
+   if(de)throw de;
+   if(!d||d.approval_status!=="approved"||d.availability!=="online")return json({offers:[]});
    const {data:os,error:oe}=await admin.from("ride_offers").select("id,ride_id,expires_at,offered_at").eq("driver_profile_id",d.id).eq("status","pending").order("offered_at",{ascending:false}).limit(20);
    if(oe)throw oe;if(!os?.length)return json({offers:[]});
    const rideIds=[...new Set(os.map(x=>x.ride_id))];
@@ -109,7 +110,10 @@ Deno.serve(async req=>{
   if(b.action==="accept_offer"){
    if(typeof b.offerId!=="string")return json({error:"offerId required"},400);
    const {data:o,error:oe}=await admin.from("ride_offers").select("id,driver_profile_id").eq("id",b.offerId).single();if(oe||!o)return json({error:"Offer not found"},404);
-   const {data:d}=await admin.from("driver_profiles").select("id").eq("user_id",u.id).eq("id",o.driver_profile_id).maybeSingle();if(!d)return json({error:"Offer does not belong to this driver"},403);
+   const {data:driver,error:driverError}=await admin.from("driver_profiles").select("id,approval_status,availability").eq("user_id",u.id).eq("id",o.driver_profile_id).maybeSingle();
+   if(driverError)throw driverError;
+   if(!driver)return json({error:"Offer does not belong to this driver"},403);
+   if(driver.approval_status!=="approved"||driver.availability!=="online")return json({error:"Driver must be approved and online to accept an offer"},409);
    const {data:rideId,error}=await admin.rpc("accept_ride_offer",{p_offer_id:o.id,p_driver_user_id:u.id});if(error)return json({error:error.message},409);return json({accepted:true,rideId});
   }
   if(["decline_offer","expire_offer"].includes(b.action)){
