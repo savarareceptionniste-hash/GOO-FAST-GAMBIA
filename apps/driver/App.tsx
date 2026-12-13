@@ -257,20 +257,38 @@ export default function App() {
   }, [session, driver?.id, driver?.approval_status, driver?.availability]);
 
   async function updateRideStatus(status: "driver_arriving" | "arrived" | "in_progress" | "completed") {
-    if (!activeRide) return;
+    const ride = activeRide;
+    if (!ride || busy) return;
     setBusy(true);
     try {
-      await dispatch("update_ride_status", { rideId: activeRide.id, status });
+      await dispatch("update_ride_status", { rideId: ride.id, status });
+      // Re-read the server state instead of assuming the local transition succeeded.
+      const result = await dispatch("get_driver_active_ride");
+      setActiveRide(result.ride ?? null);
       if (status === "completed") {
-        setActiveRide(null);
-        setDriver(current => current ? { ...current, availability: "offline" } : current);
+        // The server owns the final availability state; refresh it rather than
+        // optimistically marking the driver offline on the device.
+        await refreshDriver();
         await loadRideHistory();
-      } else {
-        setActiveRide(current => current ? { ...current, status } : current);
       }
       setMessage(({ driver_arriving: "Vous êtes en route vers le client.", arrived: "Vous êtes arrivé au point de prise en charge.", in_progress: "La course a commencé.", completed: "La course est terminée." })[status]);
-    } catch (e) { Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible."); }
-    finally { setBusy(false); }
+    } catch (e) {
+      // A network error can happen after the server has committed the transition.
+      // Reconcile before asking the driver to retry, to avoid duplicate actions.
+      try {
+        const result = await dispatch("get_driver_active_ride");
+        setActiveRide(result.ride ?? null);
+        if (!result.ride) {
+          await refreshDriver();
+          await loadRideHistory();
+        }
+      } catch {
+        setMessage("Connexion interrompue. La course sera resynchronisée dès le retour du réseau.");
+      }
+      Alert.alert("Course", e instanceof Error ? e.message : "Mise à jour impossible. L'état de la course a été actualisé si le serveur était joignable.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function authenticate(signUp: boolean) {
